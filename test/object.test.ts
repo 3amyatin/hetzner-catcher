@@ -1,0 +1,414 @@
+import { listDurableObjectIds, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, expect, it, describe as suite } from "vitest";
+import { REHEARSAL_NAME } from "../src/catcher";
+import type { Catcher, State, View } from "../src/object";
+import { runtime } from "../src/runtime";
+import { cloud, type FakeCloud, LOCATIONS, OURS, serverType } from "./fake-cloud";
+import { CONFIG, SETTINGS } from "./helpers";
+
+const original = { ...runtime };
+let fake: FakeCloud;
+/** The catcher's clock. It starts a day ahead, so no alarm fires unless a test runs it. */
+let clock: number;
+
+const catcher = (): DurableObjectStub<Catcher> => env.CATCHER.getByName("catcher");
+
+beforeEach(() => {
+  fake = cloud();
+  clock = Date.now() + 86_400_000;
+  runtime.fetch = fake.fetch;
+  runtime.sleep = async () => {};
+  runtime.now = () => clock;
+});
+
+afterEach(async () => {
+  Object.assign(runtime, original);
+  await reset();
+});
+
+async function alarm(times = 1): Promise<View> {
+  for (let count = 0; count < times; count += 1) expect(await runDurableObjectAlarm(catcher())).toBe(true);
+  return catcher().view();
+}
+
+/** Change the settings the Durable Object sees, as a new deployment would. */
+async function settings(change: Record<string, string | undefined>): Promise<void> {
+  await runInDurableObject(catcher(), (instance) => {
+    const target = instance as unknown as { env: Record<string, unknown> };
+    target.env = { ...target.env, ...change };
+  });
+}
+
+const stock = (): void => {
+  fake.types.set("cx43", serverType("cx43", "x86", "15.99", ["nbg1"]));
+};
+
+const lines = (view: View): string[] => view.events.map((entry) => entry.line);
+
+suite("arming and polling", () => {
+  it("is idle until it is armed", async () => {
+    const view = await catcher().view();
+    expect(view).toMatchObject({ state: { phase: "idle", polls: 0 }, events: [], alarmAt: null });
+    expect(await runDurableObjectAlarm(catcher())).toBe(false);
+    expect(fake.requests).toEqual([]);
+  });
+
+  it("runs the start checks once, then polls with two requests", async () => {
+    expect(await catcher().arm()).toMatchObject({ ok: true });
+    expect(await catcher().view()).toMatchObject({ state: { phase: "armed", run: 1, polls: 0 }, alarmAt: clock });
+
+    let view = await alarm();
+    expect(fake.requests).toHaveLength(8);
+    expect(fake.messages).toHaveLength(1);
+    expect(fake.messages[0]).toContain("armed");
+    expect(view.state).toMatchObject({ phase: "armed", polls: 1, lastPollAt: clock });
+    expect(view.state.picture).toHaveLength(6);
+    // Eight requests at two seconds each outweigh the interval of fifteen seconds.
+    expect(view.alarmAt).toBe(clock + 16_000);
+
+    clock += 16_000;
+    view = await alarm();
+    expect(fake.requests).toHaveLength(10);
+    expect(fake.messages).toHaveLength(1);
+    expect(view.alarmAt).toBe(clock + 15_000);
+    expect(view.state.polls).toBe(2);
+    expect(lines(view).filter((line) => line.startsWith("poll "))).toEqual([
+      "poll 1: cx43@nbg1=no cx43@fsn1=no cx43@hel1=no cax31@nbg1=no cax31@fsn1=no cax31@hel1=no",
+    ]);
+  });
+
+  it("logs an unchanged picture again after an hour", async () => {
+    await catcher().arm();
+    await alarm(2);
+    clock += 3_600_000;
+    expect(lines(await alarm()).filter((line) => line.startsWith("poll "))).toHaveLength(2);
+  });
+
+  it("never polls faster than two seconds per request, however short the interval", async () => {
+    await settings({ HETZNER_CATCHER_INTERVAL: "4" });
+    await catcher().arm();
+    expect((await alarm()).alarmAt).toBe(clock + 16_000);
+    expect((await alarm()).alarmAt).toBe(clock + 4_000);
+  });
+
+  it("keeps a failed poll for the page and tries again", async () => {
+    await catcher().arm();
+    await alarm();
+    fake.failures = { "GET /server_types": [503, "service_error"] };
+    let view = await alarm();
+    expect(view.state).toMatchObject({ phase: "armed", polls: 2, lastError: "503 service_error" });
+    expect(view.alarmAt).toBe(clock + 15_000);
+    fake.failures = {};
+    view = await alarm();
+    expect(view.state.lastError).toBeUndefined();
+  });
+
+  it("runs the start checks again when the settings change", async () => {
+    await catcher().arm();
+    await alarm(2);
+    await settings({ HETZNER_CATCHER_INTERVAL: "30" });
+    const view = await alarm();
+    expect(fake.messages).toHaveLength(2);
+    expect(fake.messages[1]).toContain("every 30 s");
+    expect(view.alarmAt).toBe(clock + 30_000);
+  });
+});
+
+suite("the purchase", () => {
+  it("is recorded, followed by alarms and then left alone", async () => {
+    await catcher().arm();
+    await alarm();
+    stock();
+    fake.actionStatus = "running";
+    let view = await alarm();
+    expect(view.state).toMatchObject({ phase: "bought", result: { server_type: "cx43", location: "nbg1" } });
+    expect(view.state.result).not.toHaveProperty("action");
+    expect(view.state.follow).toMatchObject({ id: 5, status: "running", waited: 0 });
+    expect(view.alarmAt).toBe(clock + 5_000);
+    expect(fake.messages).toHaveLength(2);
+    expect(await catcher().reset()).toMatchObject({ ok: false, message: "the create action is still being followed" });
+
+    view = await alarm();
+    expect(view.state.follow).toMatchObject({ waited: 5 });
+    fake.actionStatus = "success";
+    view = await alarm();
+    expect(view.state).toMatchObject({ phase: "bought", result: { action: "success" } });
+    expect(view.state.follow).toBeUndefined();
+    expect(view.alarmAt).toBeNull();
+    expect(fake.messages.at(-1)).toContain("create action: success");
+    expect(fake.orders()).toHaveLength(1);
+
+    const before = fake.requests.length;
+    expect(await runDurableObjectAlarm(catcher())).toBe(false);
+    await catcher().watchdog();
+    expect(await catcher().arm()).toEqual({ ok: false, message: "the catcher is already bought" });
+    expect(fake.requests).toHaveLength(before);
+    expect((await catcher().view()).alarmAt).toBeNull();
+  });
+
+  it("counts when the operator disarms while the order is on its way", async () => {
+    await catcher().arm();
+    await alarm();
+    stock();
+    runtime.fetch = async (url, init) => {
+      if (init.method === "POST" && url.endsWith("/servers")) await catcher().disarm();
+      return fake.fetch(url, init);
+    };
+    const view = await alarm();
+    expect(view.state).toMatchObject({ phase: "bought", result: { server_type: "cx43" } });
+    expect(lines(view)).toContain("disarmed");
+  });
+
+  it("adopts its own server after the result was lost", async () => {
+    fake.addServer("target", fake.types.get("cax31"), "hel1", OURS);
+    await catcher().arm();
+    const view = await alarm();
+    expect(view.state).toMatchObject({ phase: "bought", result: { server_type: "cax31" } });
+    expect(view.state.result?.action).toContain("order answer was lost");
+    expect(fake.orders()).toEqual([]);
+    expect(view.alarmAt).toBeNull();
+  });
+
+  it("can be forgotten, and an Arm afterwards finds the server again", async () => {
+    await catcher().arm();
+    stock();
+    await alarm(2);
+    expect(await catcher().reset()).toEqual({ ok: true, message: "Back to idle." });
+    expect((await catcher().view()).state).toMatchObject({ phase: "idle" });
+    expect((await catcher().view()).state.result).toBeUndefined();
+    await catcher().arm();
+    expect((await alarm()).state).toMatchObject({ phase: "bought" });
+    expect(fake.orders()).toHaveLength(1);
+  });
+});
+
+suite("stopping", () => {
+  it("stops with a reason and without a further alarm, and can be armed again", async () => {
+    fake.addServer("target");
+    await catcher().arm();
+    const view = await alarm();
+    expect(view.state.phase).toBe("stopped");
+    expect(view.state.reason).toContain("already exists");
+    expect(view.alarmAt).toBeNull();
+    expect(fake.orders()).toEqual([]);
+    expect(await catcher().disarm()).toEqual({ ok: false, message: "the catcher is not armed" });
+    expect(await catcher().arm()).toMatchObject({ ok: true });
+    expect((await catcher().view()).state).toMatchObject({ phase: "armed", run: 2 });
+    expect((await catcher().view()).state.reason).toBeUndefined();
+  });
+
+  it("forgets a stop on request", async () => {
+    expect(await catcher().reset()).toEqual({ ok: false, message: "there is no result to forget" });
+    fake.addServer("target");
+    await catcher().arm();
+    await alarm();
+    expect(await catcher().reset()).toMatchObject({ ok: true });
+    expect((await catcher().view()).state.phase).toBe("idle");
+  });
+
+  it("disarms: no alarm is left and nothing more is asked", async () => {
+    await catcher().arm();
+    await alarm();
+    expect(await catcher().disarm()).toMatchObject({ ok: true });
+    expect(await catcher().view()).toMatchObject({ state: { phase: "idle" }, alarmAt: null });
+    expect(await runDurableObjectAlarm(catcher())).toBe(false);
+  });
+
+  it("orders nothing when the operator disarms while the stock is being read", async () => {
+    await catcher().arm();
+    await alarm();
+    stock();
+    runtime.fetch = async (url, init) => {
+      if (url.includes("/server_types")) await catcher().disarm();
+      return fake.fetch(url, init);
+    };
+    const view = await alarm();
+    expect(view).toMatchObject({ state: { phase: "idle" }, alarmAt: null });
+    expect(fake.orders()).toEqual([]);
+    expect(lines(view)).toContain("disarmed during the poll: no order sent");
+  });
+
+  it("says so when the settings turn invalid while the create action is followed", async () => {
+    await catcher().arm();
+    await alarm();
+    stock();
+    fake.actionStatus = "running";
+    await alarm();
+    await settings({ HETZNER_CATCHER_CURRENCY: "euro" });
+    const view = await alarm();
+    expect(view.state).toMatchObject({
+      phase: "bought",
+      result: { action: expect.stringContaining("unknown: the settings") },
+    });
+    expect(view.state.follow).toBeUndefined();
+    expect(view.alarmAt).toBeNull();
+  });
+
+  it("drops a poll that outlives a disarm", async () => {
+    await catcher().arm();
+    await alarm();
+    runtime.fetch = async (url, init) => {
+      if (url.includes("/server_types")) await catcher().disarm();
+      return fake.fetch(url, init);
+    };
+    const view = await alarm();
+    expect(view).toMatchObject({ state: { phase: "idle", polls: 1 }, alarmAt: null });
+  });
+
+  it("stops when the settings turn invalid while it is armed", async () => {
+    await catcher().arm();
+    await alarm();
+    const before = fake.requests.length;
+    await settings({ HETZNER_CATCHER_NAME: "Not A Name" });
+    const view = await alarm();
+    expect(view.state).toMatchObject({ phase: "stopped", reason: expect.stringContaining("configuration has errors") });
+    expect(view.alarmAt).toBeNull();
+    expect(fake.requests).toHaveLength(before);
+  });
+
+  it("refuses every action that needs the settings while they are invalid", async () => {
+    await settings({ HETZNER_CATCHER_TYPES: "cx43" });
+    for (const answer of [await catcher().arm(), await catcher().preflight(), await catcher().rehearse()]) {
+      expect(answer).toMatchObject({ ok: false, message: expect.stringContaining("configuration has errors") });
+    }
+    expect(await catcher().view()).toMatchObject({ state: { phase: "idle" }, alarmAt: null });
+    expect(fake.requests).toEqual([]);
+  });
+});
+
+suite("the alarm chain", () => {
+  it("goes on after an unexpected error in the alarm itself", async () => {
+    await catcher().arm();
+    await alarm();
+    let explode = false;
+    fake.hook = (_method, path) => {
+      explode = path === "/server_types";
+    };
+    runtime.now = () => {
+      if (explode) {
+        explode = false;
+        throw new Error("the clock broke");
+      }
+      return clock;
+    };
+    const view = await alarm();
+    expect(view.state.phase).toBe("armed");
+    expect(view.alarmAt).toBe(clock + 15_000);
+    expect(lines(view)).toContain("alarm failed: unexpected Error");
+  });
+
+  it("is restarted by the watchdog when the alarm is missing, and only then", async () => {
+    await catcher().watchdog();
+    expect((await catcher().view()).alarmAt).toBeNull();
+
+    await catcher().arm();
+    await alarm();
+    const scheduled = (await catcher().view()).alarmAt;
+    await catcher().watchdog();
+    expect((await catcher().view()).alarmAt).toBe(scheduled);
+
+    await runInDurableObject(catcher(), (_instance, state) => state.storage.deleteAlarm());
+    await catcher().watchdog();
+    const view = await catcher().view();
+    expect(view.alarmAt).toBe(clock);
+    expect(lines(view)).toContain("the alarm was missing; restarted");
+  });
+
+  it("does not let the watchdog interfere with a running alarm", async () => {
+    await catcher().arm();
+    await alarm();
+    runtime.fetch = async (url, init) => {
+      await catcher().watchdog();
+      return fake.fetch(url, init);
+    };
+    const view = await alarm();
+    expect(lines(view)).not.toContain("the alarm was missing; restarted");
+    expect(view.alarmAt).toBe(clock + 15_000);
+  });
+});
+
+suite("preflight and rehearsal", () => {
+  it("keeps the preflight report", async () => {
+    expect(await catcher().preflight()).toEqual({ ok: true, message: "Preflight passed." });
+    const view = await catcher().view();
+    expect(view.state.report).toMatchObject({ title: "Preflight", passed: true, at: clock });
+    expect(view.state.report?.lines).toContain("ok   SSH key deploy-key exists");
+    expect(fake.messages).toHaveLength(1);
+    fake.sshKeys = [];
+    expect(await catcher().preflight()).toEqual({ ok: false, message: "Preflight failed; see the report." });
+  });
+
+  it("rehearses in stages, one alarm each, and keeps the report", async () => {
+    fake.types.set("cx23", serverType("cx23", "x86", "5.49", LOCATIONS));
+    expect(await catcher().rehearse()).toMatchObject({ ok: true });
+    expect(await catcher().rehearse()).toEqual({ ok: false, message: "the rehearsal is already running" });
+    expect(await catcher().arm()).toEqual({ ok: false, message: "the rehearsal is still running" });
+    expect(await catcher().preflight()).toEqual({ ok: false, message: "the rehearsal is still running" });
+
+    let view = await alarm();
+    expect(view.state.job).toMatchObject({ stage: "follow", server: 1001 });
+    expect(fake.names()).toContain(REHEARSAL_NAME);
+    expect(view.alarmAt).toBe(clock + 5_000);
+    view = await alarm();
+    expect(view.state.job).toMatchObject({ stage: "cleanup", action: "success", attempt: 0 });
+    expect(view.alarmAt).toBe(clock);
+    view = await alarm();
+    expect(view.state.job).toMatchObject({ stage: "cleanup", attempt: 1, left: [1001] });
+    expect(view.alarmAt).toBe(clock + 15_000);
+    view = await alarm(3);
+    expect(view.state.job).toBeUndefined();
+    expect(view.state.report).toMatchObject({ title: "Rehearsal", passed: true });
+    expect(view).toMatchObject({ state: { phase: "idle" }, alarmAt: null });
+    expect(fake.names()).toEqual(["marker"]);
+    expect(fake.messages.at(-1)).toContain("rehearsal passed");
+  });
+
+  it("refuses a rehearsal while the catcher is armed", async () => {
+    await catcher().arm();
+    expect(await catcher().rehearse()).toEqual({ ok: false, message: "disarm the catcher before a rehearsal" });
+  });
+
+  it("drops a rehearsal when the settings turn invalid", async () => {
+    fake.types.set("cx23", serverType("cx23", "x86", "5.49", LOCATIONS));
+    await catcher().rehearse();
+    await settings({ HETZNER_CATCHER_CURRENCY: "euro" });
+    const view = await alarm();
+    expect(view.state.job).toBeUndefined();
+    expect(view).toMatchObject({ state: { phase: "idle" }, alarmAt: null });
+    expect(view.state.report).toMatchObject({ title: "Rehearsal", passed: false });
+    expect(view.state.report?.lines.join(" ")).toContain(REHEARSAL_NAME);
+  });
+});
+
+suite("what is stored", () => {
+  it("holds no secret, and only the latest events", async () => {
+    await catcher().arm();
+    stock();
+    await alarm(2);
+    await catcher().preflight();
+    const stored = await runInDurableObject(catcher(), (_instance, state) => ({
+      state: state.storage.kv.get<State>("state"),
+      events: state.storage.sql.exec("SELECT * FROM events").toArray(),
+    }));
+    const text = JSON.stringify(stored);
+    expect(stored.state?.phase).toBe("bought");
+    expect(stored.events.length).toBeGreaterThan(10);
+    for (const secret of [CONFIG.token, "bot-secret", CONFIG.adminKey, "cloud-config"]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(SETTINGS.HETZNER_CATCHER_HCLOUD_TOKEN).toBe(CONFIG.token);
+
+    for (let count = 0; count < 12; count += 1) await catcher().preflight();
+    const kept = await runInDurableObject(catcher(), (_instance, state) =>
+      state.storage.sql.exec<{ total: number }>("SELECT COUNT(*) AS total FROM events").one(),
+    );
+    expect(kept.total).toBe(200);
+    expect((await catcher().view()).events).toHaveLength(60);
+  });
+
+  it("is one object per deployment", async () => {
+    await catcher().view();
+    expect(await listDurableObjectIds(env.CATCHER)).toHaveLength(1);
+  });
+});

@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hetzner-catcher",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Settings are entered in the dashboard or with `wrangler secret put`; a deploy keeps them.
+  "keep_vars": true,
+  "durable_objects": {
+    "bindings": [{ "name": "CATCHER", "class_name": "Catcher" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Catcher"] }],
+  // The catcher schedules itself with alarms. This only restarts a lost alarm.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true }
+}

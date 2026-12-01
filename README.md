@@ -1,0 +1,60 @@
+# hetzner-catcher
+
+[![CI](https://github.com/3amyatin/hetzner-catcher/actions/workflows/ci.yml/badge.svg)](https://github.com/3amyatin/hetzner-catcher/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**Get the Hetzner Cloud server that is always sold out.**
+
+The good Hetzner Cloud server types sell out and come back for a few minutes at a time. hetzner-catcher watches the stock for you day and night and orders your server the moment it can: once, and never above your price limit. Then it tells you and stops.
+
+- **Free.** It runs on the free plan of Cloudflare Workers. No server of your own, nothing to keep running.
+- **Quick.** It looks every 15 seconds, also at 4 a.m.
+- **Careful.** One server, not two. Never above your limit. Nothing happens before you press Arm.
+
+<p>
+  <img src="docs/images/armed.jpg" width="49%" alt="Armed: the stock of every wanted type per location, checked every few seconds">
+  <img src="docs/images/bought.jpg" width="49%" alt="Bought: the new server with its type, location, price and addresses">
+</p>
+
+> [!WARNING]
+> **This tool spends real money.** Once armed, it orders without asking again. It needs a Hetzner API token that can create and delete everything in one project: use a project you can afford to lose, set tight price limits, and revoke the token once the server is bought. No warranty.
+
+## Start in ten minutes
+
+You need [Node.js](https://nodejs.org) 22.18 or newer, a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a Hetzner Cloud project with your SSH key and a read-and-write API token.
+
+```bash
+git clone https://github.com/3amyatin/hetzner-catcher.git
+cd hetzner-catcher
+npm install
+npm run setup                 # asks a few questions and writes .env
+npx wrangler deploy
+npx wrangler secret bulk .env
+```
+
+`npm run setup` reads the server types with their prices, your SSH keys and your servers from the Hetzner project, so you pick instead of typing. It orders nothing. Prefer to fill in the settings by hand? Copy [.env.example](.env.example) to `.env`.
+
+Open the address that `wrangler deploy` printed, sign in with the admin key from `.env`, and:
+
+1. Press **Preflight**. It checks your settings and sends a test message. It costs nothing.
+2. Press **Arm** and close the tab.
+3. Wait for the message with the address of your new server.
+4. Clean up: `npx wrangler delete`, and revoke the API token.
+
+## How it tells you
+
+You choose one with `HETZNER_CATCHER_NOTIFY`:
+
+| Value      | You get                       | You need                                         |
+| ---------- | ----------------------------- | ------------------------------------------------ |
+| `telegram` | a message from your own bot   | a bot from [@BotFather](https://t.me/BotFather)  |
+| `ntfy`     | a push message on your phone  | the [ntfy](https://ntfy.sh) app and a topic name |
+| `email`    | an e-mail, sent by Cloudflare | a domain on Cloudflare                           |
+| `none`     | nothing: you look at the page | nothing                                          |
+
+## More
+
+- [How it works](docs/how-it-works.md): the guarantees in detail, every setting, the paid rehearsal, limits, and a demo that needs no account.
+- [Contributing](CONTRIBUTING.md).
+- [Security](SECURITY.md): what you trust when you run it, and how to report a problem.
+
+[MIT](LICENSE). Not affiliated with Hetzner Online GmbH or Cloudflare, Inc.

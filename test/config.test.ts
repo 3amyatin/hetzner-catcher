@@ -1,0 +1,231 @@
+import { expect, it, describe as suite } from "vitest";
+import {
+  adminKey,
+  compareDecimal,
+  describeConfig,
+  fingerprint,
+  loadConfig,
+  money,
+  REHEARSAL_NAME,
+} from "../src/catcher";
+import { CONFIG, SETTINGS } from "./helpers";
+
+/** The usual settings with some changed; `undefined` removes one. */
+function load(change: Record<string, unknown>): ReturnType<typeof loadConfig> {
+  const settings: Record<string, unknown> = { ...SETTINGS, ...change };
+  for (const [key, value] of Object.entries(settings)) if (value === undefined) delete settings[key];
+  return loadConfig(settings);
+}
+
+function errors(change: Record<string, unknown>): string[] {
+  const loaded = load(change);
+  return "errors" in loaded ? loaded.errors : [];
+}
+
+suite("configuration", () => {
+  it("reads every setting from the environment and ignores other bindings", () => {
+    expect(loadConfig({ ...SETTINGS, CATCHER: {}, OTHER: "x" })).toEqual({ config: CONFIG });
+  });
+
+  it("names every missing required setting, also when it is only blank", () => {
+    const required = ["HCLOUD_TOKEN", "NOTIFY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "ADMIN_KEY", "NAME", "TYPES"];
+    for (const name of [...required, "CURRENCY", "LOCATIONS", "IMAGE", "SSH_KEYS"]) {
+      expect(errors({ [`HETZNER_CATCHER_${name}`]: undefined })).toEqual([`HETZNER_CATCHER_${name} is missing`]);
+      expect(errors({ [`HETZNER_CATCHER_${name}`]: "  " })).toEqual([`HETZNER_CATCHER_${name} is missing`]);
+    }
+    expect(loadConfig({})).toMatchObject({ errors: expect.arrayContaining(["HETZNER_CATCHER_NAME is missing"]) });
+    expect("errors" in loadConfig({}) && (loadConfig({}) as { errors: string[] }).errors).toHaveLength(9);
+  });
+
+  it("treats a blank optional setting as unset and uses the default interval", () => {
+    const loaded = loadConfig({
+      ...SETTINGS,
+      HETZNER_CATCHER_PROJECT_MARKER: "",
+      HETZNER_CATCHER_INTERVAL: " ",
+      HETZNER_CATCHER_USER_DATA: "",
+    });
+    expect(loaded).toEqual({ config: { ...CONFIG, projectMarker: undefined, userData: undefined, interval: 15 } });
+  });
+
+  it("refuses an unknown setting and a value that is not text", () => {
+    expect(errors({ HETZNER_CATCHER_LOCATION: "nbg1" })).toEqual(["unknown setting HETZNER_CATCHER_LOCATION"]);
+    expect(errors({ HETZNER_CATCHER_INTERVAL: 15 })).toEqual(["HETZNER_CATCHER_INTERVAL is not text"]);
+  });
+
+  it("reads only the settings of the chosen notification channel", () => {
+    const without = { HETZNER_CATCHER_TELEGRAM_BOT_TOKEN: undefined, HETZNER_CATCHER_TELEGRAM_CHAT_ID: undefined };
+    expect(load({ ...without, HETZNER_CATCHER_NOTIFY: "none" })).toMatchObject({
+      config: { notify: { channel: "none" } },
+    });
+    // Left over from another channel: not read, also when it would be malformed.
+    expect(errors({ HETZNER_CATCHER_NOTIFY: "none", HETZNER_CATCHER_TELEGRAM_CHAT_ID: "me" })).toEqual([]);
+
+    const ntfy = {
+      ...without,
+      HETZNER_CATCHER_NOTIFY: "ntfy",
+      HETZNER_CATCHER_NTFY_URL: "https://ntfy.example/my-topic",
+    };
+    expect(load({ ...ntfy })).toMatchObject({
+      config: { notify: { channel: "ntfy", url: "https://ntfy.example/my-topic", token: undefined } },
+    });
+    expect(load({ ...ntfy, HETZNER_CATCHER_NTFY_TOKEN: "tk_abc" })).toMatchObject({
+      config: { notify: { token: "tk_abc" } },
+    });
+    expect(errors({ ...ntfy, HETZNER_CATCHER_NTFY_TOKEN: "tk abc" })).toEqual([
+      "HETZNER_CATCHER_NTFY_TOKEN has whitespace or control characters",
+    ]);
+    expect(errors({ ...without, HETZNER_CATCHER_NOTIFY: "ntfy" })).toEqual(["HETZNER_CATCHER_NTFY_URL is missing"]);
+    for (const url of ["http://ntfy.example/topic", "https://ntfy.example/", "https://ntfy.example/a/b"]) {
+      expect(errors({ ...ntfy, HETZNER_CATCHER_NTFY_URL: url })).toEqual([
+        "HETZNER_CATCHER_NTFY_URL is not an https address of one topic",
+      ]);
+    }
+
+    const email = {
+      ...without,
+      HETZNER_CATCHER_NOTIFY: "email",
+      HETZNER_CATCHER_EMAIL_API_TOKEN: "mail-secret",
+      HETZNER_CATCHER_EMAIL_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+      HETZNER_CATCHER_EMAIL_FROM: "catcher@example.org",
+      HETZNER_CATCHER_EMAIL_TO: "owner@example.org",
+    };
+    expect(load({ ...email })).toMatchObject({
+      config: {
+        notify: { channel: "email", apiToken: "mail-secret", from: "catcher@example.org", to: "owner@example.org" },
+      },
+    });
+    expect(errors({ ...without, HETZNER_CATCHER_NOTIFY: "email" })).toHaveLength(4);
+    expect(errors({ ...email, HETZNER_CATCHER_EMAIL_ACCOUNT_ID: "mine", HETZNER_CATCHER_EMAIL_TO: "owner" })).toEqual([
+      "HETZNER_CATCHER_EMAIL_ACCOUNT_ID is not a Cloudflare account id",
+      "HETZNER_CATCHER_EMAIL_TO is not an e-mail address",
+    ]);
+  });
+
+  it("trims secrets and refuses whitespace inside them without printing the value", () => {
+    const loaded = loadConfig({
+      ...SETTINGS,
+      HETZNER_CATCHER_HCLOUD_TOKEN: "token\n",
+      HETZNER_CATCHER_TELEGRAM_BOT_TOKEN: " 1:b ",
+      HETZNER_CATCHER_TELEGRAM_CHAT_ID: "-100",
+    });
+    expect(loaded).toMatchObject({
+      config: { token: "token", notify: { channel: "telegram", botToken: "1:b", chatId: "-100" } },
+    });
+    for (const broken of ["to\nken", "to ken", "to\tken"]) {
+      const found = errors({ HETZNER_CATCHER_HCLOUD_TOKEN: broken, HETZNER_CATCHER_TELEGRAM_BOT_TOKEN: broken });
+      expect(found).toHaveLength(2);
+      expect(found[0]).toContain("HETZNER_CATCHER_HCLOUD_TOKEN");
+      expect(found.join(" ")).not.toContain("ken");
+    }
+  });
+
+  it("keeps user data as it is and refuses more than 32 KiB", () => {
+    const text = "#cloud-config\nruncmd:\n  - echo hi\n";
+    expect(loadConfig({ ...SETTINGS, HETZNER_CATCHER_USER_DATA: text })).toMatchObject({ config: { userData: text } });
+    expect(errors({ HETZNER_CATCHER_USER_DATA: "x".repeat(32 * 1024 + 1) })).toEqual([
+      "HETZNER_CATCHER_USER_DATA is larger than 32 KiB",
+    ]);
+  });
+
+  const malformed: [string, string][] = [
+    ["TELEGRAM_CHAT_ID", "me"],
+    ["NOTIFY", "pigeon"],
+    ["ADMIN_KEY", "too-short"],
+    ["ADMIN_KEY", "with a space inside it, long enough"],
+    ["NAME", "Target"],
+    ["NAME", "-target"],
+    ["NAME", REHEARSAL_NAME],
+    ["CURRENCY", "eur"],
+    ["LOCATIONS", "nbg1,nbg1"],
+    ["LOCATIONS", "nbg1,,fsn1"],
+    ["SSH_KEYS", "a,,b"],
+    ["SSH_KEYS", "a,a"],
+    ["SSH_KEYS", "a,b,c,d,e,f,g"],
+    ["TYPES", "t1=1,t2=1,t3=1,t4=1,t5=1,t6=1,t7=1,t8=1,t9=1"],
+    ["TYPES", "cx43"],
+    ["TYPES", "cx43=16,cx43=17"],
+    ["TYPES", "cx43=0"],
+    ["TYPES", "cx43=16.00001"],
+    ["TYPES", "cx43=-1"],
+    ["TYPES", "cx43=1=2"],
+    ["PROJECT_MARKER", "Not A Name"],
+    ["PROJECT_MARKER", "target"],
+    ["INTERVAL", "3"],
+    ["INTERVAL", "3601"],
+    ["INTERVAL", "fast"],
+    ["INTERVAL", "15.5"],
+  ];
+  it.each(malformed)("refuses %s = %s and names only the setting", (name, value) => {
+    const found = errors({ [`HETZNER_CATCHER_${name}`]: value });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(`HETZNER_CATCHER_${name} `);
+  });
+
+  it("accepts the edges", () => {
+    expect(errors({ HETZNER_CATCHER_INTERVAL: "4" })).toEqual([]);
+    expect(errors({ HETZNER_CATCHER_INTERVAL: "3600" })).toEqual([]);
+    expect(errors({ HETZNER_CATCHER_TELEGRAM_CHAT_ID: "@my_channel" })).toEqual([]);
+    expect(errors({ HETZNER_CATCHER_NAME: "web-1.example.com" })).toEqual([]);
+    expect(loadConfig({ ...SETTINGS, HETZNER_CATCHER_TYPES: " cx43 = 16 , cax31=21.0000 " })).toMatchObject({
+      config: {
+        types: [
+          { name: "cx43", cap: "16" },
+          { name: "cax31", cap: "21.0000" },
+        ],
+      },
+    });
+    expect(loadConfig({ ...SETTINGS, HETZNER_CATCHER_TYPES: "CX43=16" })).toMatchObject({
+      errors: [expect.stringContaining("HETZNER_CATCHER_TYPES")],
+    });
+    expect(loadConfig({ ...SETTINGS, HETZNER_CATCHER_SSH_KEYS: "a b, c@d" })).toMatchObject({
+      config: { sshKeys: ["a b", "c@d"] },
+    });
+  });
+
+  it("describes itself without a secret", () => {
+    const text = JSON.stringify(describeConfig(CONFIG));
+    for (const secret of [CONFIG.token, "bot-secret", CONFIG.adminKey, CONFIG.userData as string]) {
+      expect(text).not.toContain(JSON.stringify(secret).slice(1, -1));
+    }
+    expect(text).toContain("cx43 up to 16.00, cax31 up to 21.00");
+    expect(text).toContain("Telegram, bot token and chat id set");
+    const none = JSON.stringify(describeConfig({ ...CONFIG, notify: { channel: "none" } }));
+    expect(none).toContain("none: this page is the only place to look");
+    expect(JSON.stringify(describeConfig({ ...CONFIG, projectMarker: undefined, userData: undefined }))).toContain(
+      "project not verified",
+    );
+  });
+
+  it("has a fingerprint that follows every setting", async () => {
+    const mark = await fingerprint(CONFIG);
+    expect(mark).toMatch(/^[0-9a-f]{64}$/);
+    expect(await fingerprint({ ...CONFIG })).toBe(mark);
+    expect(await fingerprint({ ...CONFIG, token: "another" })).not.toBe(mark);
+    expect(await fingerprint({ ...CONFIG, interval: 16 })).not.toBe(mark);
+  });
+
+  it("finds a usable admin key on its own", () => {
+    expect(adminKey(SETTINGS)).toBe(CONFIG.adminKey);
+    expect(adminKey({ HETZNER_CATCHER_ADMIN_KEY: ` ${CONFIG.adminKey}\n` })).toBe(CONFIG.adminKey);
+    expect(adminKey({ HETZNER_CATCHER_ADMIN_KEY: "short" })).toBeUndefined();
+    expect(adminKey({})).toBeUndefined();
+  });
+});
+
+suite("decimals", () => {
+  it("compares prices exactly", () => {
+    expect(compareDecimal("16.0100", "16.00")).toBe(1);
+    expect(compareDecimal("16", "16.0000")).toBe(0);
+    expect(compareDecimal("15.9900", "16")).toBe(-1);
+    expect(compareDecimal("9.99", "10")).toBe(-1);
+    expect(compareDecimal("0.1", "0.09")).toBe(1);
+  });
+
+  it("rounds half up to two places", () => {
+    expect(money("15.9900")).toBe("15.99");
+    expect(money("15.995")).toBe("16.00");
+    expect(money("0.004")).toBe("0.00");
+    expect(money("7")).toBe("7.00");
+    expect(money("3.5")).toBe("3.50");
+  });
+});

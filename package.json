@@ -1,0 +1,50 @@
+{
+  "name": "hetzner-catcher",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Order one Hetzner Cloud server the moment a wanted type is in stock, exactly once, then stop",
+  "keywords": [
+    "hetzner",
+    "hetzner-cloud",
+    "cloudflare-workers",
+    "durable-objects",
+    "stock-alert",
+    "availability",
+    "self-hosted"
+  ],
+  "homepage": "https://github.com/3amyatin/hetzner-catcher#readme",
+  "bugs": {
+    "url": "https://github.com/3amyatin/hetzner-catcher/issues"
+  },
+  "author": "3amyatin (https://github.com/3amyatin)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "postinstall": "wrangler types src/worker-configuration.d.ts",
+    "setup": "node scripts/setup.mjs",
+    "demo": "wrangler dev --config demo/wrangler.jsonc",
+    "deploy": "wrangler deploy",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/tsconfig.json",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "check": "npm run lint && npm run typecheck && npm run coverage && npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3amyatin/hetzner-catcher.git"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@cloudflare/vitest-plugin": "^1.9.2",
+    "@vitest/coverage-istanbul": "^5.1.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1",
+    "wrangler": "^4.168.0"
+  }
+}

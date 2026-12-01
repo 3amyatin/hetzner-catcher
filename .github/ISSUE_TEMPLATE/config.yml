@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/3amyatin/hetzner-catcher/security/advisories/new
+    about: Privately, never as a public issue. Do not paste a token, also not a revoked one.

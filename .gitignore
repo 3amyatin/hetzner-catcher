@@ -1,0 +1,28 @@
+.DS_Store
+Thumbs.db
+
+# Settings with secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+
+# Dependencies, builds and generated files
+node_modules/
+dist/
+coverage/
+.wrangler/
+src/worker-configuration.d.ts
+*.log
+
+# Local workspace state
+.worktrees/
+.claude/settings.local.json
+.codex/
+.idea/
+.vscode/
+*.swp
+*~

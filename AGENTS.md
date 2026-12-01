@@ -22,6 +22,8 @@ A Cloudflare Worker in TypeScript that orders one Hetzner Cloud server when a wa
 - No secret and no value of a real deployment in the repository, in a test or in an example.
 - Only the class name of an unexpected error may reach a log line, a message, the state or a page.
 - Node.js runs `src/wizard.ts` as it is, without a build: `src/` uses only TypeScript syntax that can be erased, and the wizard imports with the `.ts` extension.
+- Commits carry the owner's GitHub noreply address, never another one. In a new clone, before the first commit, set `author.name`, `author.email`, `committer.name` and `committer.email` in the clone's own Git config to `3amyatin` and `10171333+3amyatin@users.noreply.github.com`.
+- Integrate a reviewed pull request by fast-forwarding `main` to its branch and pushing. GitHub's merge button writes the address of the account into the commit; a fast-forward keeps the commits as they are and GitHub marks the pull request as merged.
 - Node.js and npm are the only tools; everything runs through the scripts in `package.json`. Do not add dependencies: the deployed Worker has none, and development has six.
 
 ## Commands

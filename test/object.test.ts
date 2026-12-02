@@ -2,19 +2,19 @@ import { listDurableObjectIds, reset, runDurableObjectAlarm, runInDurableObject 
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, it, describe as suite } from "vitest";
 import { REHEARSAL_NAME } from "../src/catcher";
-import type { Catcher, State, View } from "../src/object";
+import type { View } from "../src/object";
 import { runtime } from "../src/runtime";
 import { cloud, type FakeCloud, LOCATIONS, OURS, serverType } from "./fake-cloud";
-import { CONFIG, SETTINGS } from "./helpers";
+import { ADMIN_KEY, CONFIG, SETTINGS } from "./helpers";
+import { catcher, seed as settings, storage } from "./seed";
 
 const original = { ...runtime };
 let fake: FakeCloud;
 /** The catcher's clock. It starts a day ahead, so no alarm fires unless a test runs it. */
 let clock: number;
 
-const catcher = (): DurableObjectStub<Catcher> => env.CATCHER.getByName("catcher");
-
-beforeEach(() => {
+beforeEach(async () => {
+  await settings();
   fake = cloud();
   clock = Date.now() + 86_400_000;
   runtime.fetch = fake.fetch;
@@ -30,14 +30,6 @@ afterEach(async () => {
 async function alarm(times = 1): Promise<View> {
   for (let count = 0; count < times; count += 1) expect(await runDurableObjectAlarm(catcher())).toBe(true);
   return catcher().view();
-}
-
-/** Change the settings the Durable Object sees, as a new deployment would. */
-async function settings(change: Record<string, string | undefined>): Promise<void> {
-  await runInDurableObject(catcher(), (instance) => {
-    const target = instance as unknown as { env: Record<string, unknown> };
-    target.env = { ...target.env, ...change };
-  });
 }
 
 const stock = (): void => {
@@ -138,6 +130,10 @@ suite("the purchase", () => {
     expect(view.alarmAt).toBeNull();
     expect(fake.messages.at(-1)).toContain("create action: success");
     expect(fake.orders()).toHaveLength(1);
+    // The token has no use any more: the settings went with the last message.
+    expect(view.settings).toEqual({ present: false, errors: [] });
+    expect(lines(view)[0]).toBe("settings deleted: the purchase is settled");
+    expect((await storage()).settings).toBeUndefined();
 
     const before = fake.requests.length;
     expect(await runDurableObjectAlarm(catcher())).toBe(false);
@@ -177,6 +173,12 @@ suite("the purchase", () => {
     expect(await catcher().reset()).toEqual({ ok: true, message: "Back to idle." });
     expect((await catcher().view()).state).toMatchObject({ phase: "idle" });
     expect((await catcher().view()).state.result).toBeUndefined();
+    // The settings went with the purchase, so an Arm needs the setup again.
+    expect(await catcher().arm()).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("configuration has errors"),
+    });
+    await settings();
     await catcher().arm();
     expect((await alarm()).state).toMatchObject({ phase: "bought" });
     expect(fake.orders()).toHaveLength(1);
@@ -382,29 +384,21 @@ suite("preflight and rehearsal", () => {
 });
 
 suite("what is stored", () => {
-  it("holds no secret, and only the latest events", async () => {
+  it("holds the secrets in the settings and nowhere else, and only the latest events", async () => {
+    for (let count = 0; count < 13; count += 1) await catcher().preflight();
     await catcher().arm();
+    fake.actionStatus = "running";
     stock();
-    await alarm(2);
-    await catcher().preflight();
-    const stored = await runInDurableObject(catcher(), (_instance, state) => ({
-      state: state.storage.kv.get<State>("state"),
-      events: state.storage.sql.exec("SELECT * FROM events").toArray(),
-    }));
-    const text = JSON.stringify(stored);
-    expect(stored.state?.phase).toBe("bought");
-    expect(stored.events.length).toBeGreaterThan(10);
-    for (const secret of [CONFIG.token, "bot-secret", CONFIG.adminKey, "cloud-config"]) {
+    const view = await alarm();
+    const stored = await storage();
+    expect(stored.settings).toEqual(SETTINGS);
+    expect(stored.state).toMatchObject({ phase: "bought", follow: { id: 5 } });
+    expect(stored.events).toHaveLength(200);
+    expect(view.events).toHaveLength(60);
+    const text = JSON.stringify([stored.state, stored.events, view]);
+    for (const secret of [CONFIG.token, "bot-secret", ADMIN_KEY, "cloud-config"]) {
       expect(text).not.toContain(secret);
     }
-    expect(SETTINGS.HETZNER_CATCHER_HCLOUD_TOKEN).toBe(CONFIG.token);
-
-    for (let count = 0; count < 12; count += 1) await catcher().preflight();
-    const kept = await runInDurableObject(catcher(), (_instance, state) =>
-      state.storage.sql.exec<{ total: number }>("SELECT COUNT(*) AS total FROM events").one(),
-    );
-    expect(kept.total).toBe(200);
-    expect((await catcher().view()).events).toHaveLength(60);
   });
 
   it("is one object per deployment", async () => {

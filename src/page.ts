@@ -1,5 +1,6 @@
-import { type Config, describeConfig, money } from "./catcher";
-import type { Answer, View } from "./object";
+import { money, type Shown } from "./catcher";
+import { type Answer, running, type Setup, type View } from "./object";
+import { capFor, LINKS } from "./wizard";
 
 /** Everything on the pages is server-rendered text. Every value goes through this. */
 function esc(value: unknown): string {
@@ -60,8 +61,25 @@ ol.log li{display:grid;grid-template-columns:max-content 1fr;gap:12px;padding:3p
 ol.log li:first-child{border-top:0}
 ol.log time{color:var(--muted)}
 .small{font-size:12.5px;color:var(--muted);margin:10px 0 0}
-input[type=password]{font:inherit;padding:8px 10px;border-radius:7px;border:1px solid var(--line);
-background:var(--panel);color:var(--ink);width:100%;max-width:360px}
+input[type=password],input[type=text],input[type=number],select,textarea{font:inherit;padding:8px 10px;
+border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);width:100%;max-width:360px}
+select{width:auto}textarea{max-width:100%;min-height:130px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+a{color:var(--go)}
+a.button{display:inline-block;box-sizing:border-box;font-weight:600;padding:8px 16px;border-radius:7px;
+text-decoration:none;text-align:center;border:1px solid var(--go);background:var(--go);color:var(--panel)}
+a.button.quiet{background:var(--panel);border-color:var(--line);color:var(--ink)}
+.row a.button{flex:0 0 116px}dl+.actions,.lead+.actions,.small+.actions{margin-top:14px}
+label.field{display:grid;gap:4px;margin:0 0 14px;max-width:none}label.field>b{font-weight:600}
+label.field .small{margin:0}
+fieldset{border:1px solid var(--line);border-radius:8px;margin:0 0 12px;padding:12px 14px}
+legend{font-size:13px;font-weight:600;padding:0 6px}legend label{display:inline-flex}
+table.pick{border-spacing:0;min-width:0}
+table.pick td,table.pick th{padding:5px 14px 5px 0;font-size:13px;white-space:nowrap;vertical-align:middle}
+table.pick input{width:9ch}table.pick td:last-child,table.pick th:last-child{padding-right:0;white-space:normal}
+.in-stock{color:var(--ok)}
+button.enter{position:absolute;left:-9999px}
+.checks{display:grid;gap:6px;margin:0 0 14px}
 `;
 
 function page(title: string, body: string, refresh?: number): string {
@@ -85,10 +103,10 @@ function span(milliseconds: number): string {
   return `${(seconds / 3600).toFixed(1)} h`;
 }
 
-export function setupPage(): string {
+export function keyPage(): string {
   return page(
     "hetzner-catcher",
-    `<header><h1>hetzner-catcher</h1></header><section><h2>Not set up</h2>` +
+    `<header><h1>hetzner-catcher</h1></header><section><h2>No admin key</h2>` +
       `<p class="lead">Set the secret <code>HETZNER_CATCHER_ADMIN_KEY</code> to at least 24 printable characters ` +
       `without spaces, then open this page again. Until then nothing here can be used.</p></section>`,
   );
@@ -106,7 +124,7 @@ export function loginPage(wrong: boolean): string {
   );
 }
 
-function hero(view: View, config: Config | undefined): string {
+function hero(view: View, config: Shown | undefined): string {
   const { state, now, alarmAt } = view;
   const working = state.job ? "rehearsal running" : state.phase;
   let lead = "";
@@ -146,7 +164,7 @@ function hero(view: View, config: Config | undefined): string {
   );
 }
 
-function stock(view: View, config: Config): string {
+function stock(view: View, config: Shown): string {
   const picture = view.state.picture;
   const head = config.locations.map((location) => `<th scope="col">${esc(location)}</th>`).join("");
   const rows = config.types
@@ -182,7 +200,7 @@ function button(action: string, label: string, note: string, kind = "", confirm 
   return `<form method="post" action="/${action}"><div class="row"><button class="${kind}">${label}</button>${said}</div></form>`;
 }
 
-function actions(view: View, config: Config | undefined): string {
+function actions(view: View, config: Shown | undefined): string {
   const { state } = view;
   const forms: string[] = [];
   const preflight = button(
@@ -220,7 +238,7 @@ function actions(view: View, config: Config | undefined): string {
     );
     if (state.phase === "stopped") forms.push(reset);
   } else {
-    forms.push(`<p class="small">Correct the settings first.</p>`);
+    forms.push(`<p class="small">Finish the setup first.</p>`);
   }
   return `<section><h2>Actions</h2><div class="actions">${forms.join("")}</div></section>`;
 }
@@ -237,19 +255,47 @@ function report(view: View): string {
   );
 }
 
-export function statusPage(view: View, settings: { config?: Config; errors: string[] }, notice?: Answer): string {
-  const { config, errors } = settings;
+function banner(notice?: Answer): string {
+  return notice ? `<div class="notice ${notice.ok ? "ok" : "no"}" role="status">${esc(notice.message)}</div>` : "";
+}
+
+function errorList(errors: string[]): string {
+  return errors.length ? `<ul class="errors">${errors.map((error) => `<li>${esc(error)}</li>`).join("")}</ul>` : "";
+}
+
+/** The settings as the status page shows them, with the way into the setup while nothing runs. */
+function configuration(view: View): string {
+  const { present, errors, shown } = view.settings;
+  const open = (label: string, note: string, kind = ""): string =>
+    `<div class="row"><a class="button${kind}" href="/setup">${label}</a><span class="note">${note}</span></div>`;
+  const remove = button("setup/delete", "Delete", "Delete every stored setting, the Hetzner token included.", "danger");
+  if (shown) {
+    const rows = shown.rows
+      .map(({ name, value }) => `<dt>${esc(name)}</dt><dd class="mono">${esc(value)}</dd>`)
+      .join("");
+    const change = running(view.state)
+      ? `<p class="small">The settings can be changed while the catcher is at rest.</p>`
+      : `<div class="actions">${open("Change", "Change the settings. Nothing is ordered by that.", " quiet")}${remove}</div>`;
+    return `<dl>${rows}</dl>${change}`;
+  }
+  if (!present) {
+    const why =
+      view.state.phase === "bought"
+        ? "The settings were deleted when the purchase was settled."
+        : "Not set up yet. Nothing can be armed before the setup.";
+    const start = open("Set up", "Enter the Hetzner API token and choose what to buy. Nothing is ordered by that.");
+    return `${errorList(errors)}<p class="lead">${why}</p><div class="actions">${start}</div>`;
+  }
+  return (
+    `${errorList(errors)}<p class="small">Nothing can be armed until this list is empty.</p>` +
+    `<div class="actions">${open("Continue", "Continue the setup where it stopped.")}${remove}</div>`
+  );
+}
+
+export function statusPage(view: View, notice?: Answer): string {
+  const config = view.settings.shown;
   const { state } = view;
-  const live = state.phase === "armed" || Boolean(state.job) || Boolean(state.follow);
-  const banner = notice
-    ? `<div class="notice ${notice.ok ? "ok" : "no"}" role="status">${esc(notice.message)}</div>`
-    : "";
-  const configuration = config
-    ? `<dl>${describeConfig(config)
-        .map(([name, value]) => `<dt>${esc(name)}</dt><dd class="mono">${esc(value)}</dd>`)
-        .join("")}</dl>`
-    : `<ul class="errors">${errors.map((error) => `<li>${esc(error)}</li>`).join("")}</ul>` +
-      `<p class="small">Correct the settings of the Worker. Nothing can be armed until this list is empty.</p>`;
+  const live = running(state);
   const events = view.events.length
     ? `<ol class="log mono">${view.events
         .map((entry) => `<li><time>${clock(entry.at)}</time><span>${esc(entry.line)}</span></li>`)
@@ -258,14 +304,205 @@ export function statusPage(view: View, settings: { config?: Config; errors: stri
   return page(
     `${state.job ? "rehearsal" : state.phase} · hetzner-catcher`,
     `<header><h1>hetzner-catcher</h1><form method="post" action="/logout"><button>Sign out</button></form></header>` +
-      banner +
+      banner(notice) +
       hero(view, config) +
       (config && state.phase !== "bought" ? stock(view, config) : "") +
       actions(view, config) +
       report(view) +
-      `<section><h2>Configuration</h2>${configuration}</section>` +
+      `<section><h2>Configuration</h2>${configuration(view)}</section>` +
       `<section><h2>Events</h2>${events}<p class="small">Page rendered ${clock(view.now)}` +
       `${live ? ", refreshes every 5 s" : ""}.</p></section>`,
     live ? 5 : undefined,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The setup pages
+
+const SETUP_HEADER = `<header><h1>hetzner-catcher: setup</h1><a href="/">Back to the status page</a></header>`;
+
+function link(url: string, text: string): string {
+  return `<a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(text)}</a>`;
+}
+
+/** Shown instead of every setup page while the catcher runs. */
+export function lockedPage(): string {
+  return page(
+    "setup · hetzner-catcher",
+    `${SETUP_HEADER}<section><h2>Disarm first</h2><p class="lead">The settings cannot change while the catcher is ` +
+      `armed, a rehearsal runs or a create action is being followed.</p></section>`,
+  );
+}
+
+export function failedPage(message: string): string {
+  return page(
+    "setup · hetzner-catcher",
+    `${SETUP_HEADER}<div class="notice no" role="alert">${esc(message)}</div>` +
+      `<section><p class="lead"><a href="/setup">Try again</a></p></section>`,
+  );
+}
+
+/** Step one: the token. It is checked against Hetzner before it is stored. */
+export function tokenPage(notice?: Answer): string {
+  return page(
+    "setup · hetzner-catcher",
+    SETUP_HEADER +
+      banner(notice) +
+      `<section><h2>Step 1 of 2: Hetzner API token</h2><form method="post" action="/setup/token">` +
+      `<label class="field"><b>API token of your Hetzner Cloud project, read and write</b>` +
+      `<input type="password" name="token" autocomplete="off" required autofocus>` +
+      `<span class="small">${link(LINKS.token, "How to create one")}. It is checked with one read request and ` +
+      `then kept by this Worker; no page shows it again.</span></label>` +
+      `<button class="go">Check the token</button></form></section>`,
+  );
+}
+
+function field(label: string, control: string, hint = ""): string {
+  return `<label class="field"><b>${label}</b>${control}${hint ? `<span class="small">${hint}</span>` : ""}</label>`;
+}
+
+function input(name: string, value = "", more = ""): string {
+  return `<input type="text" name="${esc(name)}" value="${esc(value)}" autocomplete="off"${more}>`;
+}
+
+/** A secret is never sent back to the browser: the field is empty and says whether one is stored. */
+function secret(name: string, set: boolean): string {
+  const hint = set ? "set: leave empty to keep it" : "";
+  return `<input type="password" name="${esc(name)}" autocomplete="off" placeholder="${hint}">`;
+}
+
+function select(name: string, options: string[], chosen: string | undefined, empty: string): string {
+  const all = chosen !== undefined && !options.includes(chosen) ? [chosen, ...options] : options;
+  const list = all.map((option) => `<option${option === chosen ? " selected" : ""}>${esc(option)}</option>`).join("");
+  return `<select name="${esc(name)}"><option value="">${esc(empty)}</option>${list}</select>`;
+}
+
+/** The order of preference among `places` rows: 1 is tried first, empty is not wanted. */
+function rank(name: string, label: string, chosen: number, places: number): string {
+  let options = `<option value="">no</option>`;
+  for (let place = 1; place <= places; place += 1) {
+    options += `<option${place === chosen ? " selected" : ""}>${place}</option>`;
+  }
+  return `<select name="${esc(name)}" aria-label="${esc(label)}">${options}</select>`;
+}
+
+function tick(name: string, value: string, label: string, checked: boolean, type = "checkbox"): string {
+  return (
+    `<label><input type="${type}" name="${esc(name)}" value="${esc(value)}"${checked ? " checked" : ""}>` +
+    `<span>${label}</span></label>`
+  );
+}
+
+/** Step two: everything else, chosen from what the project has. */
+export function formPage(setup: Extract<Setup, { step: "form" }>, notice?: Answer): string {
+  const { project, values, secrets, topic, errors } = setup;
+  const has = (setting: string): boolean => secrets.includes(setting);
+  const split = (text: string | undefined): string[] => (text ? text.split(",").map((entry) => entry.trim()) : []);
+  const wanted = split(values.TYPES).map((pair) => pair.split("=").map((part) => part.trim()));
+  const places = split(values.LOCATIONS);
+  const keys = split(values.SSH_KEYS);
+  const channel = values.NOTIFY ?? "";
+  const currency = esc(values.CURRENCY ?? "");
+
+  const types = project.kinds
+    .map((kind) => {
+      const place = wanted.findIndex(([name]) => name === kind.name);
+      const cap = wanted[place]?.[1] ?? capFor(kind.price);
+      const stock = kind.inStock ? `<span class="in-stock">in stock</span>` : "sold out";
+      return (
+        `<tr><td>${rank(`type:${kind.name}`, `order of ${kind.name}`, place + 1, project.kinds.length)}</td>` +
+        `<th scope="row" class="mono">${esc(kind.name)}</th><td class="mono">${money(kind.price)}</td>` +
+        `<td><input type="text" name="cap:${esc(kind.name)}" value="${esc(cap)}" inputmode="decimal" ` +
+        `aria-label="highest price for ${esc(kind.name)}"></td><td>${stock}</td>` +
+        `<td class="mono">${esc(kind.locations.join(", "))}</td><td>${esc(kind.size)}</td></tr>`
+      );
+    })
+    .join("");
+  const locations = project.locations
+    .map(
+      (name) =>
+        `<tr><td>${rank(`location:${name}`, `order of ${name}`, places.indexOf(name) + 1, project.locations.length)}</td>` +
+        `<th scope="row" class="mono">${esc(name)}</th></tr>`,
+    )
+    .join("");
+  const sshKeys = project.sshKeys.length
+    ? project.sshKeys.map((name) => tick("key", name, esc(name), keys.includes(name))).join("")
+    : `<p class="small">This project has no SSH key yet. ${link(LINKS.sshKeys, "Upload one first")}, then reload.</p>`;
+  const radio = (value: string, label: string): string =>
+    tick("notify", value, `<b>${label}</b>`, channel === value, "radio");
+
+  return page(
+    "setup · hetzner-catcher",
+    SETUP_HEADER +
+      banner(notice) +
+      (errors.length ? `<section><h2>Not usable yet</h2>${errorList(errors)}</section>` : "") +
+      // Enter in a field presses the first button of a form: that is this one, not "Find my chat".
+      `<form method="post" action="/setup"><button class="enter" tabindex="-1" aria-hidden="true">Save</button>` +
+      `<section><h2>Step 2 of 2: the server</h2>` +
+      field("Name of the server to buy", input("name", values.NAME, " required"), "A lowercase hostname, like web-2.") +
+      field("System image", select("image", project.images, values.IMAGE, "choose")) +
+      field(
+        "A server that already exists in this project",
+        select("marker", project.servers, values.PROJECT_MARKER, "none: project not verified"),
+        "Optional. It proves before every start that the token belongs to the project you have in mind.",
+      ) +
+      `</section>` +
+      `<section><h2>Types and highest prices, net per month in ${currency}</h2><div class="scroll">` +
+      `<table class="pick"><thead><tr><th>Order</th><th>Type</th><th>Price now</th><th>Highest price</th>` +
+      `<th>Stock now</th><th>Offered in</th><th>Size</th></tr></thead><tbody>${types}</tbody></table></div>` +
+      `<p class="small">Give every type you want a place: 1 is tried first. A type is never ordered above its ` +
+      `highest price.</p></section>` +
+      `<section><h2>Locations</h2><table class="pick"><tbody>${locations}</tbody></table>` +
+      `<p class="small">1 is tried first. Every wanted type is tried in every wanted location, so choose only ` +
+      `locations that offer a wanted type.</p></section>` +
+      `<section><h2>SSH keys</h2><div class="checks">${sshKeys}</div></section>` +
+      `<section><h2>How you are told</h2>` +
+      `<fieldset><legend>${radio("telegram", "Telegram")}</legend>` +
+      field(
+        "Token of your bot",
+        secret("telegram_bot_token", has("TELEGRAM_BOT_TOKEN")),
+        link(LINKS.bot, "Create a bot with @BotFather"),
+      ) +
+      field("Chat id", input("telegram_chat_id", values.TELEGRAM_CHAT_ID), "A number, or @channelname.") +
+      `<button name="find" value="chat">Find my chat</button> <span class="note">Send your bot any message first. ` +
+      `This saves the form.</span></fieldset>` +
+      `<fieldset><legend>${radio("ntfy", "ntfy")}</legend>` +
+      field(
+        "Address of your topic",
+        has("NTFY_URL") ? secret("ntfy_url", true) : input("ntfy_url", topic),
+        `${link(LINKS.ntfy, "Install the app")} and subscribe to this topic. Whoever knows its name reads your ` +
+          `messages. It is shown only until it is saved.`,
+      ) +
+      field("Access token of your ntfy account", secret("ntfy_token", has("NTFY_TOKEN")), "Optional.") +
+      (has("NTFY_TOKEN") ? tick("remove:ntfy_token", "yes", "Remove the stored access token", false) : "") +
+      `</fieldset>` +
+      `<fieldset><legend>${radio("email", "E-mail, sent by Cloudflare")}</legend>` +
+      field(
+        "Cloudflare API token with the permission Email Sending: Edit",
+        secret("email_api_token", has("EMAIL_API_TOKEN")),
+        link(LINKS.email, "What it needs: a domain onboarded to Email Sending"),
+      ) +
+      field("Cloudflare account id", input("email_account_id", values.EMAIL_ACCOUNT_ID)) +
+      field("Sender address on your domain", input("email_from", values.EMAIL_FROM)) +
+      field("Your address", input("email_to", values.EMAIL_TO)) +
+      `</fieldset>` +
+      `<fieldset><legend>${radio("none", "Not at all")}</legend>` +
+      `<p class="small">Nothing is sent. The status page is the only place where you see a purchase.</p></fieldset>` +
+      `</section>` +
+      `<section><h2>Optional</h2>` +
+      field(
+        "Seconds between polls",
+        `<input type="number" name="interval" value="${esc(values.INTERVAL ?? "")}" min="4" max="3600" placeholder="15">`,
+      ) +
+      field(
+        "Cloud-init user data for the new server",
+        `<textarea name="user_data" spellcheck="false" placeholder="${has("USER_DATA") ? "set: leave empty to keep it" : ""}"></textarea>`,
+        link(LINKS.userData, "Examples"),
+      ) +
+      (has("USER_DATA") ? tick("remove:user_data", "yes", "Remove the stored user data", false) : "") +
+      `</section>` +
+      `<section><div class="row"><button class="go">Save</button>` +
+      `<span class="note">Nothing is ordered by saving. <a href="/setup/token">Change the Hetzner token</a></span>` +
+      `</div></section></form>`,
   );
 }

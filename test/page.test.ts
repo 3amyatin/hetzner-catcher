@@ -1,20 +1,24 @@
 import { expect, it, describe as suite } from "vitest";
-import type { Offer, Result } from "../src/catcher";
+import { type Offer, type Result, show } from "../src/catcher";
 import type { State, View } from "../src/object";
 import { statusPage } from "../src/page";
 import { CONFIG } from "./helpers";
 
 const NOW = Date.UTC(2026, 0, 2, 3, 4, 5);
 
-function render(state: Partial<State>, extra: Partial<View> = {}, config: typeof CONFIG | null = CONFIG): string {
+const VALID: View["settings"] = { present: true, errors: [], shown: show(CONFIG) };
+const INVALID: View["settings"] = { present: true, errors: ["HETZNER_CATCHER_NAME is missing"] };
+
+function render(state: Partial<State>, extra: Partial<View> = {}, settings = VALID): string {
   const view: View = {
     state: { phase: "idle", run: 0, polls: 0, ...state },
     events: [],
     alarmAt: null,
     now: NOW,
+    settings,
     ...extra,
   };
-  return statusPage(view, config ? { config, errors: [] } : { errors: ["HETZNER_CATCHER_NAME is missing"] });
+  return statusPage(view);
 }
 
 const offer = (type: string, location: string, orderable: boolean, price: string, within = true): Offer => ({
@@ -92,10 +96,47 @@ suite("the status page", () => {
   });
 
   it("works without usable settings", () => {
-    const page = render({ phase: "armed" }, {}, null);
+    const page = render({ phase: "armed" }, {}, INVALID);
     expect(page).toContain("Watching.");
     expect(page).toContain("HETZNER_CATCHER_NAME is missing");
     expect(page).not.toContain('action="/preflight"');
-    expect(render({}, {}, null)).not.toContain("<table>");
+    expect(render({}, {}, INVALID)).not.toContain("<table>");
+  });
+
+  it("leads into the setup while nothing runs, and only then", () => {
+    const fresh = render({}, {}, { present: false, errors: [] });
+    expect(fresh).toContain("Not set up yet");
+    expect(fresh).toContain('<a class="button" href="/setup">Set up</a>');
+    expect(fresh).not.toContain("<dl>");
+    expect(fresh).not.toContain('action="/arm"');
+    expect(fresh).not.toContain('action="/setup/delete"');
+
+    const half = render({}, {}, INVALID);
+    expect(half).toContain("Continue the setup");
+    expect(half).toContain('action="/setup/delete"');
+
+    const ready = render({});
+    expect(ready).toContain('<a class="button quiet" href="/setup">Change</a>');
+    expect(ready).toContain('action="/setup/delete"');
+
+    const rehearsal = { stage: "order" } as unknown as State["job"];
+    const follow = { id: 5, status: "running", waited: 0 };
+    for (const busy of [
+      render({ phase: "armed" }),
+      render({ job: rehearsal }),
+      render({ phase: "bought", result, follow }),
+    ]) {
+      expect(busy).not.toContain("/setup");
+      expect(busy).toContain("The settings can be changed while the catcher is at rest.");
+    }
+
+    const after = render(
+      { phase: "bought", result: { ...result, action: "success" } },
+      {},
+      { present: false, errors: [] },
+    );
+    expect(after).toContain("The settings were deleted when the purchase was settled.");
+    const left = render({}, {}, { present: false, errors: ["HETZNER_CATCHER_NAME is still set on the Worker"] });
+    expect(left).toContain("HETZNER_CATCHER_NAME is still set on the Worker");
   });
 });

@@ -20,11 +20,10 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.12"
   },
   "scripts": {
     "postinstall": "wrangler types src/worker-configuration.d.ts",
-    "setup": "node scripts/setup.mjs",
     "demo": "wrangler dev --config demo/wrangler.jsonc",
     "deploy": "wrangler deploy",
     "build": "wrangler deploy --dry-run --outdir dist",

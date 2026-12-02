@@ -1,0 +1,605 @@
+import { listDurableObjectIds, reset, runDurableObjectAlarm } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, expect, it, describe as suite, vi } from "vitest";
+import { loadConfig, Transient } from "../src/catcher";
+import { runtime } from "../src/runtime";
+import { cloud, type Failure, type FakeCloud, LOCATIONS, serverType } from "./fake-cloud";
+import { ADMIN_KEY, CONFIG, SETTINGS } from "./helpers";
+import { call, signIn } from "./http";
+import { bind, catcher, seed, storage } from "./seed";
+
+const original = { ...runtime };
+let fake: FakeCloud;
+let clock: number;
+let cookie: string;
+
+beforeEach(async () => {
+  fake = cloud();
+  clock = Date.now() + 86_400_000;
+  runtime.fetch = fake.fetch;
+  runtime.sleep = async () => {};
+  runtime.now = () => clock;
+  cookie = await signIn();
+});
+
+afterEach(async () => {
+  Object.assign(runtime, original);
+  vi.restoreAllMocks();
+  await reset();
+});
+
+/** The second form as a browser posts it: every field, the unused ones empty. */
+const FORM: [string, string][] = [
+  ["name", "target"],
+  ["type:cx43", "1"],
+  ["cap:cx43", "16.00"],
+  ["type:cax31", "2"],
+  ["cap:cax31", "21.00"],
+  ["location:nbg1", "1"],
+  ["location:fsn1", "2"],
+  ["location:hel1", "3"],
+  ["image", "ubuntu-24.04"],
+  ["key", "deploy-key"],
+  ["marker", "marker"],
+  ["interval", "15"],
+  ["notify", "telegram"],
+  ["telegram_bot_token", "bot-secret"],
+  ["telegram_chat_id", "42"],
+  ["ntfy_url", ""],
+  ["ntfy_token", ""],
+  ["email_api_token", ""],
+  ["email_account_id", ""],
+  ["email_from", ""],
+  ["email_to", ""],
+  ["user_data", "#cloud-config\r\n"],
+];
+
+const form = (change: Record<string, string>): [string, string][] => [
+  ...FORM.filter(([name]) => !(name in change)),
+  ...Object.entries(change),
+];
+
+const page = async (path: string, posted?: Record<string, string> | [string, string][]): Promise<string> =>
+  (await call(path, { cookie, form: posted })).text();
+
+const hetzner = (): string[] => fake.requests.map(([method, path]) => `${method} ${path}`);
+const ROUTES: [string, Record<string, string> | undefined][] = [
+  ["/setup", undefined],
+  ["/setup/token", undefined],
+  ["/setup", { name: "other" }],
+  ["/setup/token", { token: "another-token" }],
+  ["/setup/delete", {}],
+];
+
+// First in this file: an object that an earlier test created stays listed after the reset.
+suite("without a session, or from another site", () => {
+  it("answers no setup route, touches no object and asks nobody", async () => {
+    for (const [path, posted] of ROUTES) {
+      expect((await call(path, { form: posted })).status).toBe(401);
+      expect((await call(path, { form: posted, cookie: "__Host-session=1.abc" })).status).toBe(401);
+    }
+    expect(await listDurableObjectIds(env.CATCHER)).toHaveLength(0);
+    expect(fake.seen).toEqual([]);
+  });
+
+  it("refuses a post from another origin, also with a session", async () => {
+    for (const [path, posted] of ROUTES.filter((route) => route[1])) {
+      expect((await call(path, { cookie, form: posted, origin: "https://evil.example" })).status).toBe(403);
+      expect((await call(path, { cookie, form: posted, origin: null })).status).toBe(403);
+    }
+    expect(await listDurableObjectIds(env.CATCHER)).toHaveLength(0);
+    expect(fake.seen).toEqual([]);
+  });
+});
+
+suite("the setup, from nothing to a passing preflight", () => {
+  it("takes the token, offers what the project has, and saves what the catcher reads", async () => {
+    let shown = await page("/");
+    expect(shown).toContain("Not set up yet");
+    expect(shown).toContain('<a class="button" href="/setup">Set up</a>');
+    expect(shown).not.toContain('action="/arm"');
+
+    shown = await page("/setup");
+    expect(shown).toContain("Step 1 of 2");
+    expect(shown).toContain('<form method="post" action="/setup/token">');
+    expect(shown).toContain('type="password" name="token"');
+    expect(fake.seen).toEqual([]);
+    expect((await storage()).settings).toBeUndefined();
+
+    shown = await page("/setup/token", { token: " hetzner-secret " });
+    expect(shown).toContain("The token works. Your account is billed in EUR.");
+    expect(shown).toContain("Step 2 of 2");
+    expect(hetzner()).toEqual(["GET /pricing", "GET /server_types", "GET /ssh_keys", "GET /servers", "GET /images"]);
+    expect(await storage()).toMatchObject({
+      settings: { HETZNER_CATCHER_HCLOUD_TOKEN: "hetzner-secret", HETZNER_CATCHER_CURRENCY: "EUR" },
+    });
+    for (const offered of [
+      'name="type:cx43"',
+      'name="cap:cx43" value="15.99"',
+      'name="cap:cax31" value="20.99"',
+      'name="location:hel1"',
+      "<option>ubuntu-24.04</option>",
+      'name="key" value="deploy-key"',
+      "<option>marker</option>",
+      'value="https://ntfy.sh/hetzner-catcher-',
+      "net per month in EUR",
+      "sold out",
+    ]) {
+      expect(shown).toContain(offered);
+    }
+    // Nothing was saved in the second step yet, so there is nothing to complain about.
+    expect(shown).not.toContain("Not usable yet");
+
+    fake.requests = [];
+    shown = await page("/setup", FORM);
+    expect(shown).toContain("Settings saved.");
+    expect(shown).toContain('action="/arm"');
+    expect(shown).toContain("cx43 up to 16.00, cax31 up to 21.00");
+    expect(hetzner()).toEqual([]);
+    const { settings } = await storage();
+    expect(settings).toEqual(SETTINGS);
+    expect(loadConfig(settings ?? {})).toEqual({ config: CONFIG });
+    // Until here the catcher only read, and told nobody anything.
+    expect(fake.messages).toEqual([]);
+
+    expect(await page("/preflight", {})).toContain("Preflight passed.");
+    expect(fake.messages).toEqual(["Hetzner catcher preflight: notifications work."]);
+    expect(fake.orders()).toEqual([]);
+  });
+
+  it("shows the stored choices again, and no stored secret", async () => {
+    await seed({ HETZNER_CATCHER_NTFY_URL: "https://ntfy.example/quiet-topic", HETZNER_CATCHER_NTFY_TOKEN: "tk_x" });
+    fake.types.set("cx23", serverType("cx23", "x86", "4.4900", LOCATIONS));
+    const shown = await page("/setup");
+    expect(hetzner()).toHaveLength(4);
+    for (const kept of [
+      'name="name" value="target"',
+      '<select name="type:cx43" aria-label="order of cx43"><option value="">no</option><option selected>1</option>',
+      '<select name="type:cax31" aria-label="order of cax31"><option value="">no</option><option>1</option><option selected>2',
+      '<select name="type:cx23" aria-label="order of cx23"><option value="">no</option><option>1</option>',
+      'name="cap:cx43" value="16.00"',
+      'name="cap:cx23" value="4.49"',
+      "<option selected>ubuntu-24.04</option>",
+      "<option selected>marker</option>",
+      'name="key" value="deploy-key" checked',
+      'name="notify" value="telegram" checked',
+      'name="telegram_chat_id" value="42"',
+      'name="interval" value="15"',
+      'name="remove:ntfy_token"',
+      'name="remove:user_data"',
+      'placeholder="set: leave empty to keep it"',
+    ]) {
+      expect(shown).toContain(kept);
+    }
+    for (const secret of [CONFIG.token, "bot-secret", "quiet-topic", "tk_x", "cloud-config", "https://ntfy.sh/"]) {
+      expect(shown).not.toContain(secret);
+    }
+  });
+
+  it("offers a stored choice that the project no longer has, so that saving does not drop it", async () => {
+    await seed({ HETZNER_CATCHER_IMAGE: "rocky-10", HETZNER_CATCHER_PROJECT_MARKER: "gone" });
+    fake.sshKeys = [];
+    const shown = await page("/setup");
+    expect(shown).toContain("<option selected>rocky-10</option>");
+    expect(shown).toContain("<option selected>gone</option>");
+    expect(shown).toContain("This project has no SSH key yet.");
+  });
+
+  it("stores a form that is not usable yet and lists what is wrong, in the words of the catcher", async () => {
+    await page("/setup/token", { token: "hetzner-secret" });
+    const shown = await page("/setup", form({ name: "Not A Name", "cap:cx43": "" }));
+    expect(shown).toContain("Saved, but the settings are not usable yet.");
+    expect(shown).toContain("Not usable yet");
+    expect(shown).toContain("HETZNER_CATCHER_NAME is not a lowercase hostname");
+    expect(shown).toContain("HETZNER_CATCHER_TYPES needs pairs");
+    expect(shown).toContain('name="name" value="Not A Name"');
+    expect((await storage()).settings).toMatchObject({ HETZNER_CATCHER_NAME: "Not A Name" });
+
+    const status = await page("/");
+    expect(status).toContain("HETZNER_CATCHER_NAME is not a lowercase hostname");
+    expect(status).toContain("Continue the setup");
+    expect(status).not.toContain('action="/arm"');
+  });
+
+  it("refuses the second form before the first", async () => {
+    const shown = await page("/setup", FORM);
+    expect(shown).toContain("Enter the Hetzner API token first.");
+    expect(shown).toContain("Step 1 of 2");
+    expect((await storage()).settings).toBeUndefined();
+    expect(fake.seen).toEqual([]);
+  });
+
+  it("knows no other setup path", async () => {
+    expect((await call("/setup/other", { cookie })).status).toBe(404);
+    expect((await call("/setup/other", { cookie, form: {} })).status).toBe(404);
+    expect((await call("/setup/delete", { cookie })).status).toBe(404);
+    expect((await call("/setupx", { cookie })).status).toBe(404);
+  });
+});
+
+suite("the token", () => {
+  it("is not stored when Hetzner refuses it", async () => {
+    fake.failures = { "GET /pricing": [401, "unauthorized"] };
+    const shown = await page("/setup/token", { token: "refused-token" });
+    expect(shown).toContain("Hetzner refused the token: 401 unauthorized.");
+    expect(shown).toContain("Step 1 of 2");
+    expect(shown).not.toContain("refused-token");
+    expect((await storage()).settings).toBeUndefined();
+    expect(hetzner()).toEqual(["GET /pricing"]);
+  });
+
+  it("is not stored when Hetzner cannot be reached or answers nonsense", async () => {
+    fake.failures = { "GET /pricing": new Transient("network: TimeoutError") };
+    expect(await page("/setup/token", { token: "some-token" })).toContain("Hetzner could not be reached: network");
+    fake.failures = { "GET /pricing": '{"pricing": {"currency": "some-token"}}' };
+    const shown = await page("/setup/token", { token: "some-token" });
+    expect(shown).toContain("The token could not be checked: unexpected MalformedAnswer.");
+    expect(shown).not.toContain("some-token");
+    expect((await storage()).settings).toBeUndefined();
+  });
+
+  it("is not sent anywhere when it cannot be a token", async () => {
+    for (const token of ["", "two words", "line\nbreak"]) {
+      expect(await page("/setup/token", { token })).toContain("That is not a token");
+    }
+    expect((await call("/setup/token", { cookie, form: {} })).status).toBe(200);
+    expect(fake.seen).toEqual([]);
+  });
+
+  it("can be replaced, and the other settings stay", async () => {
+    await seed();
+    expect(await page("/setup/token")).toContain("Step 1 of 2");
+    const shown = await page("/setup/token", { token: "second-token" });
+    expect(shown).toContain("Your account is billed in EUR.");
+    expect(shown).not.toContain("were removed");
+    expect((await storage()).settings).toEqual({ ...SETTINGS, HETZNER_CATCHER_HCLOUD_TOKEN: "second-token" });
+  });
+
+  it("takes the highest prices along only within one currency", async () => {
+    await seed();
+    fake.currency = "USD";
+    const shown = await page("/setup/token", { token: "second-token" });
+    expect(shown).toContain("Your account is billed in USD. The highest prices were in EUR and were removed");
+    expect(shown).toContain("TYPES is missing");
+    const { HETZNER_CATCHER_TYPES: _prices, ...rest } = SETTINGS;
+    expect((await storage()).settings).toEqual({
+      ...rest,
+      HETZNER_CATCHER_HCLOUD_TOKEN: "second-token",
+      HETZNER_CATCHER_CURRENCY: "USD",
+    });
+    expect((await catcher().arm()).ok).toBe(false);
+  });
+
+  it("is asked for again when Hetzner refuses the stored one", async () => {
+    await seed();
+    fake.failures = { "GET /server_types": [401, "unauthorized"] };
+    const shown = await page("/setup");
+    expect(shown).toContain("Hetzner refuses the stored token: 401 unauthorized. Enter a new one.");
+    expect(shown).toContain("Step 1 of 2");
+    expect((await storage()).settings).toEqual(SETTINGS);
+  });
+
+  it("stays when the project cannot be read, and nothing is changed", async () => {
+    await seed();
+    const failures: [Failure, string][] = [
+      [[503, "service_error"], "503 service_error"],
+      [new TypeError("boom"), "network: TypeError"],
+      ["<html>", "200 with an unreadable body"],
+      ['{"keys": []}', "unexpected MalformedAnswer"],
+    ];
+    for (const [failure, text] of failures) {
+      fake.failures = { "GET /ssh_keys": failure };
+      const response = await call("/setup", { cookie });
+      expect(response.status).toBe(502);
+      const shown = await response.text();
+      expect(shown).toContain(`The project could not be read from Hetzner: ${text}. Nothing was changed.`);
+    }
+    expect((await storage()).settings).toEqual(SETTINGS);
+  });
+});
+
+suite("secrets", () => {
+  it("are in the stored settings and nowhere else", async () => {
+    const logged = vi.spyOn(console, "log");
+    const pages: string[] = [await page("/setup/token", { token: "MARKED-hetzner" })];
+    pages.push(
+      await page(
+        "/setup",
+        form({
+          telegram_bot_token: "MARKED-bot",
+          ntfy_url: "https://ntfy.example/MARKED-topic",
+          ntfy_token: "MARKED-ntfy",
+          email_api_token: "MARKED-email",
+          user_data: "#cloud-config\n# MARKED-userdata\n",
+        }),
+      ),
+    );
+    for (const path of ["/", "/setup", "/setup/token", "/status.json"]) pages.push(await page(path));
+    pages.push(await page("/preflight", {}));
+    pages.push(await page("/arm", { confirm: "yes" }));
+    fake.types.set("cx43", serverType("cx43", "x86", "15.99", ["nbg1"]));
+    fake.actionStatus = "running";
+    expect(await runDurableObjectAlarm(catcher())).toBe(true);
+    pages.push(await page("/"), await page("/setup"), await page("/status.json"));
+
+    const stored = await storage();
+    expect(stored.state?.phase).toBe("bought");
+    expect(fake.messages.length).toBeGreaterThan(2);
+    const everything = JSON.stringify([
+      pages,
+      await catcher().view(),
+      stored.state,
+      stored.events,
+      logged.mock.calls,
+      fake.messages,
+    ]);
+    expect(everything).not.toContain("MARKED");
+    expect(everything).not.toContain(ADMIN_KEY);
+    for (const secret of ["hetzner", "bot", "topic", "ntfy", "email", "userdata"]) {
+      expect(JSON.stringify(stored.settings)).toContain(`MARKED-${secret}`);
+    }
+    // The token went to Hetzner only, the bot token to Telegram only.
+    for (const { url, headers } of fake.seen) {
+      const sent = url + JSON.stringify(headers);
+      if (sent.includes("MARKED-hetzner")) expect(url).toMatch(/^https:\/\/api\.hetzner\.cloud\//);
+      if (sent.includes("MARKED-bot")) expect(url).toMatch(/^https:\/\/api\.telegram\.org\//);
+      expect(sent).not.toMatch(/MARKED-(topic|ntfy|email|userdata)/);
+    }
+  });
+
+  it("stay as stored when their fields are left empty, and go when asked", async () => {
+    await seed({ HETZNER_CATCHER_NTFY_TOKEN: "tk_x" });
+    await page("/setup", form({ telegram_bot_token: "", user_data: "" }));
+    expect((await storage()).settings).toEqual({ ...SETTINGS, HETZNER_CATCHER_NTFY_TOKEN: "tk_x" });
+    await page("/setup", form({ telegram_bot_token: "", user_data: "", "remove:ntfy_token": "yes" }));
+    expect((await storage()).settings).toEqual(SETTINGS);
+    await page("/setup", form({ telegram_bot_token: "", "remove:user_data": "yes" }));
+    expect((await storage()).settings).not.toHaveProperty("HETZNER_CATCHER_USER_DATA");
+  });
+
+  it("store user data with LF line ends", async () => {
+    await seed();
+    await page("/setup", form({ user_data: "#cloud-config\r\npackages:\r\n  - htop\r\n" }));
+    expect((await storage()).settings?.HETZNER_CATCHER_USER_DATA).toBe("#cloud-config\npackages:\n  - htop\n");
+  });
+});
+
+suite("while the catcher runs", () => {
+  async function refusesEverything(): Promise<void> {
+    const before = fake.seen.length;
+    const { settings } = await storage();
+    for (const [path, posted] of ROUTES) {
+      const response = await call(path, { cookie, form: posted });
+      expect(response.status).toBe(409);
+      expect(await response.text()).toContain("Disarm first");
+    }
+    expect(await catcher().setup()).toEqual({ step: "locked" });
+    for (const answer of [
+      await catcher().setupToken("another-token"),
+      await catcher().saveSetup({ name: ["other"] }),
+      await catcher().deleteSettings(),
+    ]) {
+      expect(answer).toEqual({ ok: false, message: expect.stringContaining("Disarm first") });
+    }
+    expect((await storage()).settings).toEqual(settings);
+    expect(fake.seen).toHaveLength(before);
+    const status = await page("/");
+    expect(status).not.toContain("/setup");
+  }
+
+  beforeEach(() => seed());
+
+  it("refuses every setup route while it is armed", async () => {
+    await catcher().arm();
+    await refusesEverything();
+    expect(await runDurableObjectAlarm(catcher())).toBe(true);
+    await refusesEverything();
+  });
+
+  it("stores nothing when it was armed while Hetzner or Telegram was asked", async () => {
+    const { settings } = await storage();
+    for (const [asked, save] of [
+      ["/pricing", () => catcher().setupToken("another-token")],
+      [
+        "/getUpdates",
+        () => catcher().saveSetup({ name: ["other"], telegram_bot_token: ["other-bot"], find: ["chat"] }),
+      ],
+    ] as const) {
+      fake.updates = [{ message: { chat: { id: 4711 } } }];
+      runtime.fetch = async (url, init) => {
+        if (url.endsWith(asked)) expect(await catcher().arm()).toMatchObject({ ok: true });
+        return fake.fetch(url, init);
+      };
+      expect(await save()).toEqual({ ok: false, message: expect.stringContaining("Disarm first") });
+      expect((await storage()).settings).toEqual(settings);
+      expect((await storage()).state?.phase).toBe("armed");
+      runtime.fetch = fake.fetch;
+      await catcher().disarm();
+    }
+  });
+
+  it("refuses every setup route during a rehearsal", async () => {
+    await catcher().rehearse();
+    await refusesEverything();
+  });
+
+  it("refuses every setup route while a create action is followed, and opens up afterwards", async () => {
+    await catcher().arm();
+    fake.types.set("cx43", serverType("cx43", "x86", "15.99", ["nbg1"]));
+    fake.actionStatus = "running";
+    expect(await runDurableObjectAlarm(catcher())).toBe(true);
+    expect((await catcher().view()).state).toMatchObject({ phase: "bought", follow: { id: 5 } });
+    await refusesEverything();
+
+    fake.actionStatus = "success";
+    expect(await runDurableObjectAlarm(catcher())).toBe(true);
+    const status = await page("/");
+    expect(status).toContain("The settings were deleted when the purchase was settled.");
+    expect(status).toContain('href="/setup"');
+    expect((await call("/setup", { cookie })).status).toBe(200);
+  });
+});
+
+suite("settings that block the catcher", () => {
+  async function blocked(text: string): Promise<void> {
+    const status = await page("/");
+    expect(status).toContain(text);
+    expect(status).not.toContain('action="/arm"');
+    for (const action of ["arm", "preflight", "rehearsal"]) {
+      expect(await page(`/${action}`, { confirm: "yes" })).toContain("the configuration has errors");
+    }
+    expect(await catcher().view()).toMatchObject({ state: { phase: "idle" }, alarmAt: null });
+    expect(fake.seen).toEqual([]);
+  }
+
+  it("blocks while there are none", async () => {
+    await blocked("Not set up yet");
+  });
+
+  it("blocks while they are invalid", async () => {
+    await seed({ HETZNER_CATCHER_TYPES: "cx43" });
+    await blocked("HETZNER_CATCHER_TYPES needs pairs");
+  });
+
+  it("blocks while an old secret is still on the Worker, and reads none of them", async () => {
+    await seed();
+    await bind({ HETZNER_CATCHER_NAME: "from-the-worker", HETZNER_CATCHER_HCLOUD_TOKEN: "old-worker-secret" });
+    await blocked("HETZNER_CATCHER_NAME is still set on the Worker and is no longer read: delete it there");
+    const status = await page("/");
+    expect(status).toContain("HETZNER_CATCHER_HCLOUD_TOKEN is still set on the Worker");
+    expect(status).not.toContain("from-the-worker");
+    expect(status).not.toContain("old-worker-secret");
+    expect(status).toContain("Continue the setup");
+  });
+
+  it("names an old secret also before the setup", async () => {
+    await bind({ HETZNER_CATCHER_NAME: "from-the-worker" });
+    const status = await page("/");
+    expect(status).toContain("HETZNER_CATCHER_NAME is still set on the Worker");
+    expect(status).toContain('href="/setup">Set up</a>');
+  });
+});
+
+suite("deleting and changing", () => {
+  it("deletes every setting on request", async () => {
+    await seed();
+    await catcher().preflight();
+    const shown = await page("/setup/delete", {});
+    expect(shown).toContain("Settings deleted, the Hetzner token included.");
+    expect(shown).toContain("Not set up yet");
+    const stored = await storage();
+    expect(stored.settings).toBeUndefined();
+    expect(stored.state?.report).toBeUndefined();
+    expect(JSON.stringify(stored.events)).toContain("settings deleted");
+    expect(await page("/setup/delete", {})).toContain("There are no settings to delete.");
+  });
+
+  it("forgets what was checked against the old settings", async () => {
+    await seed();
+    await catcher().preflight();
+    expect((await catcher().view()).state.report).toMatchObject({ passed: true });
+    await page("/setup", form({ telegram_bot_token: "", user_data: "", interval: "30" }));
+    const view = await catcher().view();
+    expect(view.state.report).toBeUndefined();
+    expect(view.events[0]?.line).toBe("settings saved");
+    expect(view.settings.shown?.rows).toContainEqual({ name: "Poll interval", value: "30 s" });
+  });
+
+  it("tells the channel that was in force, once", async () => {
+    await seed();
+    fake.messages = [];
+    let shown = await page("/setup", form({ telegram_bot_token: "", user_data: "", notify: "none" }));
+    expect(shown).toContain("Settings saved. The telegram channel that was in force was told.");
+    expect(fake.messages).toEqual(["hetzner-catcher: the settings were changed on the status page."]);
+
+    // Nothing was in force any more, so nobody is told.
+    shown = await page("/setup", form({ telegram_bot_token: "", user_data: "" }));
+    expect(shown).toContain("Settings saved.</div>");
+    expect(fake.messages).toHaveLength(1);
+
+    // Saved again as they are: nothing changed, so nobody is told.
+    shown = await page("/setup", form({ telegram_bot_token: "", user_data: "" }));
+    expect(shown).toContain("Settings saved.</div>");
+    expect(fake.messages).toHaveLength(1);
+    expect((await catcher().view()).events[0]?.line).toBe("settings saved, unchanged");
+
+    fake.notifyStatus = 500;
+    const before = fake.seen.length;
+    shown = await page("/setup/token", { token: "second-token" });
+    expect(shown).toContain("The telegram channel that was in force could not be told.");
+    // The token check, the four listings of the form, and one attempt to tell.
+    expect(fake.seen).toHaveLength(before + 6);
+  });
+});
+
+suite("the chat of the bot", () => {
+  it("is found and filled in, and the form stays open", async () => {
+    await page("/setup/token", { token: "hetzner-secret" });
+    fake.updates = [{ message: { chat: { id: 4711 } } }];
+    const shown = await page("/setup", form({ telegram_chat_id: "", find: "chat" }));
+    expect(shown).toContain("Saved. Found your chat: 4711.");
+    expect(shown).toContain("Step 2 of 2");
+    expect(shown).toContain('name="telegram_chat_id" value="4711"');
+    expect((await storage()).settings).toMatchObject({ HETZNER_CATCHER_TELEGRAM_CHAT_ID: "4711" });
+    expect(fake.messages).toEqual([]);
+  });
+
+  it("is asked for when the bot has no message, or no bot token is known", async () => {
+    await page("/setup/token", { token: "hetzner-secret" });
+    let shown = await page("/setup", form({ telegram_chat_id: "", find: "chat" }));
+    expect(shown).toContain("No message to your bot was found");
+    expect(shown).toContain("Step 2 of 2");
+    const before = fake.seen.length;
+    shown = await page("/setup", form({ telegram_bot_token: "", "remove:telegram_bot_token": "yes", find: "chat" }));
+    expect(shown).toContain("No message to your bot was found");
+    // Only the four listings of the form: without a bot token Telegram is not asked.
+    expect(fake.seen).toHaveLength(before + 4);
+  });
+});
+
+suite("every page of the setup", () => {
+  it("has no script and the same protective headers", async () => {
+    await seed();
+    const responses = [
+      await call("/setup", { cookie }),
+      await call("/setup/token", { cookie }),
+      await call("/setup", { cookie, form: FORM }),
+      await call("/setup/delete", { cookie, form: {} }),
+      await call("/setup", { cookie }),
+    ];
+    await catcher().rehearse();
+    responses.push(await call("/setup", { cookie }));
+    for (const response of responses) {
+      expect(response.headers.get("Content-Security-Policy")).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      );
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      const shown = await response.text();
+      expect(shown).not.toContain("<script");
+      expect(shown).not.toMatch(/\son[a-z]+\s*=/i);
+      expect(shown).not.toContain("javascript:");
+    }
+  });
+
+  it("saves on Enter, offers a place for every row, and takes a field of any name", async () => {
+    await seed();
+    const shown = await page("/setup");
+    const buttons = [...shown.matchAll(/<button[^>]*>/g)].map(([tag]) => tag);
+    expect(buttons[0]).toBe('<button class="enter" tabindex="-1" aria-hidden="true">');
+    expect(buttons.indexOf('<button name="find" value="chat">')).toBeGreaterThan(0);
+    expect(shown).toContain("<option>3</option></select>");
+    expect(shown).not.toContain("<option>4</option>");
+    const response = await call("/setup", { cookie, form: [...FORM, ["__proto__", "x"]] });
+    expect(response.status).toBe(200);
+    expect((await storage()).settings).toEqual(SETTINGS);
+  });
+
+  it("escapes what the project and the owner supply", async () => {
+    await seed({ HETZNER_CATCHER_NAME: '"><b>x', HETZNER_CATCHER_TELEGRAM_CHAT_ID: "<i>" });
+    fake.sshKeys = ['key"><img src=x>'];
+    fake.addServer("<u>server</u>");
+    const shown = await page("/setup");
+    for (const raw of ["<b>x", "<i>", "<img", "<u>"]) expect(shown).not.toContain(raw);
+    expect(shown).toContain("&#60;u&#62;server&#60;/u&#62;");
+  });
+});

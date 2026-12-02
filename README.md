@@ -20,36 +20,36 @@ The good Hetzner Cloud server types sell out and come back for a few minutes at 
 
 ## Start in ten minutes
 
-You need [Node.js](https://nodejs.org) 22.18 or newer, a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a Hetzner Cloud project with your SSH key and a read-and-write API token.
+You need [Node.js](https://nodejs.org) 22.12 or newer, a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a Hetzner Cloud project with your SSH key and a read-and-write API token.
 
 ```bash
 git clone https://github.com/3amyatin/hetzner-catcher.git
 cd hetzner-catcher
 npm install
-npm run setup                 # asks a few questions and writes .env
 npx wrangler deploy
-npx wrangler secret bulk .env
+npx wrangler secret put HETZNER_CATCHER_ADMIN_KEY
 ```
 
-`npm run setup` reads the server types with their prices, your SSH keys and your servers from the Hetzner project, so you pick instead of typing. It orders nothing. Prefer to fill in the settings by hand? Copy [.env.example](.env.example) to `.env`.
+The last command asks for the admin key: your password for the status page, 24 or more random characters without spaces. `node -p "crypto.randomBytes(24).toString('hex')"` prints one.
 
-Open the address that `wrangler deploy` printed, sign in with the admin key from `.env`, and:
+Open the address that `wrangler deploy` printed, sign in with the admin key, and:
 
-1. Press **Preflight**. It checks your settings and sends a test message. It costs nothing.
-2. Press **Arm** and close the tab.
-3. Wait for the message with the address of your new server.
-4. Clean up: `npx wrangler delete`, and revoke the API token.
+1. Press **Set up**. Paste the Hetzner API token, then pick the server types with your price limits, the locations, the image, your SSH keys and how you want to be told. The lists and prices come from your Hetzner project, so you pick instead of typing. It orders nothing.
+2. Press **Preflight**. It checks your settings and sends a test message. It costs nothing.
+3. Press **Arm** and close the tab.
+4. Wait for the message with the address of your new server.
+5. Clean up: `npx wrangler delete`, and revoke the API token.
 
 ## How it tells you
 
-You choose one with `HETZNER_CATCHER_NOTIFY`:
+You choose one in the setup:
 
-| Value      | You get                       | You need                                         |
-| ---------- | ----------------------------- | ------------------------------------------------ |
-| `telegram` | a message from your own bot   | a bot from [@BotFather](https://t.me/BotFather)  |
-| `ntfy`     | a push message on your phone  | the [ntfy](https://ntfy.sh) app and a topic name |
-| `email`    | an e-mail, sent by Cloudflare | a domain on Cloudflare                           |
-| `none`     | nothing: you look at the page | nothing                                          |
+| Channel  | You get                       | You need                                         |
+| -------- | ----------------------------- | ------------------------------------------------ |
+| Telegram | a message from your own bot   | a bot from [@BotFather](https://t.me/BotFather)  |
+| ntfy     | a push message on your phone  | the [ntfy](https://ntfy.sh) app and a topic name |
+| E-mail   | an e-mail, sent by Cloudflare | a domain on Cloudflare                           |
+| None     | nothing: you look at the page | nothing                                          |
 
 ## More
 

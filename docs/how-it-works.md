@@ -9,8 +9,8 @@ The [README](../README.md) gets you started. This page has the details.
 - **A purchase is never reported as "no order".** The purchase message is sent before the result is stored, and before stopping on any error the catcher looks for its own server once more.
 - **Out of stock is not an error.** `412 resource_unavailable` and `422 placement_error` move on to the next type and location in the same poll.
 - **One way to fail.** Network errors, `5xx`, `429`, `conflict` and `locked` are retried at the next poll. Any other refusal stops the catcher with one message. There are no fallbacks and no silent retries of an order.
-- **Secrets stay secret.** The API token and the secrets of your notification channel never reach a log line, a message, the stored state or the status page; an unexpected error is reported by its class name only.
-- **Nothing happens without you.** After a deploy the catcher is idle. It polls only after you pressed Arm on the status page, and a request without a valid session never reaches the catcher.
+- **Secrets stay secret.** The API token and the secrets of your notification channel are stored in one place, the settings record in the Worker's Durable Object, and never reach a log line, a message, the stored state of the catcher or a page; an unexpected error is reported by its class name only.
+- **Nothing happens without you.** After a deploy the catcher has no settings and is idle. It polls only after you pressed Arm on the status page, and a request without a valid session never reaches the catcher.
 
 What it cannot guarantee: that Hetzner has stock, and that the order arrives first. It can only be quick.
 
@@ -24,42 +24,46 @@ Free plan of Cloudflare Workers, as documented on 2026-12-01: 100,000 Durable Ob
 
 ## Settings
 
-Every setting is a secret or variable of the Worker. `npm run setup` asks for them and writes `.env`; [.env.example](../.env.example) lists them with a link each, for filling in by hand. `npx wrangler secret bulk .env` uploads the file. An unknown `HETZNER_CATCHER_*` name, a missing required setting or a malformed value is listed on the status page and blocks every action. Nothing that decides what is bought has a default.
+The Worker itself has one setting, the secret `HETZNER_CATCHER_ADMIN_KEY`: your password for the status page, at least 24 characters without spaces. Everything else is entered on the status page under **Set up**, and the Worker keeps it in its Durable Object.
 
-| Name                             | Required | Meaning                                                                                                            |
-| -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
-| `HETZNER_CATCHER_HCLOUD_TOKEN`   | yes      | Hetzner Cloud API token of the project, read and write                                                             |
-| `HETZNER_CATCHER_NOTIFY`         | yes      | How you are told: `telegram`, `ntfy`, `email` or `none`. See [Notifications](#notifications)                       |
-| `HETZNER_CATCHER_ADMIN_KEY`      | yes      | Your password for the status page, at least 24 characters without spaces                                           |
-| `HETZNER_CATCHER_NAME`           | yes      | Name of the server to buy, a lowercase hostname                                                                    |
-| `HETZNER_CATCHER_TYPES`          | yes      | Wanted types in order of preference, each with its cap: `cx43=16.00,cax31=21.00`. The cap is net per month         |
-| `HETZNER_CATCHER_CURRENCY`       | yes      | Currency of the caps, `EUR` or `USD`. It must be the currency of your Hetzner account                              |
-| `HETZNER_CATCHER_LOCATIONS`      | yes      | Wanted locations in order of preference: `nbg1,fsn1,hel1`                                                          |
-| `HETZNER_CATCHER_IMAGE`          | yes      | Name of a system image: `ubuntu-24.04`                                                                             |
-| `HETZNER_CATCHER_SSH_KEYS`       | yes      | Names of SSH keys in the project, separated by commas, at most 6                                                   |
-| `HETZNER_CATCHER_PROJECT_MARKER` | no       | Name of a server that already exists in the project. Proves that the token belongs to the project you have in mind |
-| `HETZNER_CATCHER_INTERVAL`       | no       | Seconds between polls, 4 to 3600. Default 15                                                                       |
-| `HETZNER_CATCHER_USER_DATA`      | no       | Cloud-init user data for the new server, at most 5 KB. Set it from a file, see below                               |
+The setup has two steps. First the Hetzner API token: it is checked with one read request and stored only when Hetzner accepts it. Then one form, filled with what your project has:
+
+| Field                        | Required | Meaning                                                                                                       |
+| ---------------------------- | -------- | ------------------------------------------------------------------------------------------------------------- |
+| Name                         | yes      | Name of the server to buy, a lowercase hostname                                                               |
+| Types and highest prices     | yes      | Wanted types in order of preference, each with its cap, net per month in the currency of your Hetzner account |
+| Locations                    | yes      | Wanted locations in order of preference                                                                       |
+| System image                 | yes      | For example `ubuntu-24.04`                                                                                    |
+| SSH keys                     | yes      | Keys of the project, at most 6                                                                                |
+| How you are told             | yes      | Telegram, ntfy, e-mail or not at all. See [Notifications](#notifications)                                     |
+| A server that already exists | no       | Proves before every start that the token belongs to the project you have in mind                              |
+| Seconds between polls        | no       | 4 to 3600. Default 15                                                                                         |
+| Cloud-init user data         | no       | At most 32 KiB                                                                                                |
 
 The order contains the name, the type, the location, the image, the SSH keys, the user data and the label `managed-by=hetzner-catcher`; the server is started after creation and gets a Primary IPv4, which Hetzner bills on top of the price. Types are tried in the order given, each in every location in the order given.
 
-Change one setting later with `npx wrangler secret put HETZNER_CATCHER_NAME`, or in the Cloudflare dashboard. User data has line breaks and often a `$`, which a `.env` file does not carry unchanged: set it with `npx wrangler secret put HETZNER_CATCHER_USER_DATA < cloud-init.yml`.
+- The form proposes the price of today, rounded up to cents, as the cap of each type. Nothing is stored before you save, and saving orders nothing.
+- A missing or malformed setting is listed on the status page and blocks every action until it is corrected.
+- A secret is never shown again: its field stays empty and says "set". Leave it empty to keep the stored value.
+- The settings can change only while the catcher is at rest: not while it is armed, during a rehearsal or while a create action is followed.
+- When settings are saved, the notification channel that was in force before gets one message, "the settings were changed on the status page". It is your signal if somebody else holds the admin key.
+- **Delete settings** removes all of them, the token included. The Worker does the same on its own once a purchase is settled, so a second catch needs the setup again.
 
-The `.env` file holds every secret in plain text. Delete it once the settings are uploaded.
+Coming from a version that kept its settings as secrets of the Worker: disarm, deploy, run the setup, then delete the old secrets. The status page names each one that is left, and nothing can be armed until they are gone.
 
 ## Notifications
 
 Exactly one channel is used. There is no fallback from one to another: when the chosen channel does not deliver the "armed" message, the catcher stops before the first poll. Only the settings of the chosen channel are read.
 
-| Channel    | Settings                                                                                                                        |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `telegram` | `HETZNER_CATCHER_TELEGRAM_BOT_TOKEN`, `HETZNER_CATCHER_TELEGRAM_CHAT_ID` (a number, or `@channelname`)                          |
-| `ntfy`     | `HETZNER_CATCHER_NTFY_URL` (the https address of one topic), optional `HETZNER_CATCHER_NTFY_TOKEN`                              |
-| `email`    | `HETZNER_CATCHER_EMAIL_API_TOKEN`, `HETZNER_CATCHER_EMAIL_ACCOUNT_ID`, `HETZNER_CATCHER_EMAIL_FROM`, `HETZNER_CATCHER_EMAIL_TO` |
-| `none`     | none                                                                                                                            |
+| Channel  | The setup asks for                                                                        |
+| -------- | ----------------------------------------------------------------------------------------- |
+| Telegram | the token of your bot and the chat it writes to (a number, or `@channelname`)             |
+| ntfy     | the https address of one topic, and optionally the access token of your ntfy account      |
+| E-mail   | a Cloudflare API token, your Cloudflare account id, a sender address and your own address |
+| None     | nothing                                                                                   |
 
-- **Telegram.** Create a bot with [@BotFather](https://t.me/BotFather) and send it a message first, or it may not write to you.
-- **ntfy.** Install the app, subscribe to a topic with a long random name and give its address, for example `https://ntfy.sh/a-long-random-name`. The name is the only protection: whoever knows it reads your messages, which hold the addresses of the new server. A public ntfy server limits anonymous senders by their network address, and Workers share theirs with others; with an ntfy account, set the access token.
+- **Telegram.** Create a bot with [@BotFather](https://t.me/BotFather) and send it a message first, or it may not write to you. **Find my chat** then fills in the chat of that message.
+- **ntfy.** Install the app and subscribe to a topic with a long random name. The setup proposes one; subscribe to it before you save, because no page shows it again. The name is the only protection: whoever knows it reads your messages, which hold the addresses of the new server. A public ntfy server limits anonymous senders by their network address, and Workers share theirs with others; with an ntfy account, set the access token.
 - **E-mail.** It is sent by [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/), which is in beta. Your domain must use Cloudflare DNS and be onboarded in the dashboard under Email Service; the sender is an address on that domain. On the Workers Free plan Cloudflare delivers only to verified destination addresses of your account. The API token needs the permission "Email Sending: Edit". The first line of a message is the subject.
 - **None.** Nothing is sent. The status page is the only place where you see a purchase or a stop, so look at it.
 
@@ -77,7 +81,7 @@ Exactly one channel is used. There is no fallback from one to another: when the 
 
 - The catcher buys one server per deployment. For a second one, deploy a second Worker under another name.
 - A stranger who finds the address of your Worker cannot reach the catcher, but can use up the Worker's free requests of the day (100,000). Put [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/) in front of the Worker if that worries you; it adds a sign-in by e-mail code.
-- The sign-in is one shared admin key, kept in a signed cookie for 12 hours.
+- The sign-in is one shared admin key, kept in a signed cookie for 12 hours. Whoever has it decides what is bought: see [Security](../SECURITY.md).
 - Cloudflare delivers alarms at least once and may delay them. Expect the configured interval as a minimum, not as a promise.
 - One invocation may make 50 outgoing requests. The settings therefore allow at most 24 combinations of type and location, and at most 6 SSH keys.
 
@@ -88,7 +92,7 @@ npm install
 npm run demo
 ```
 
-This runs the same Worker on your machine against a fake Hetzner. Open <http://localhost:8787>, sign in with the admin key from [demo/wrangler.jsonc](../demo/wrangler.jsonc) and press Arm: stock appears after a few polls, and nothing leaves your machine.
+This runs the same Worker on your machine against a fake Hetzner. Open <http://localhost:8787>, sign in with the admin key from [demo/wrangler.jsonc](../demo/wrangler.jsonc) and press Set up: any token is accepted. Then press Arm: stock of `cax31` appears after a few polls, and nothing leaves your machine.
 
 ## Development
 

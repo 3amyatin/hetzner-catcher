@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  // Local demo only: `npm run demo`. Every value below is made up and reaches no real service.
+  // Local demo only: `npm run demo`. The key below is made up, and the demo reaches no real service.
   "name": "hetzner-catcher-demo",
   "main": "index.ts",
   "compatibility_date": "2026-11-01",
@@ -9,18 +9,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Catcher"] }],
   "vars": {
-    "HETZNER_CATCHER_HCLOUD_TOKEN": "demo-hetzner-token",
-    "HETZNER_CATCHER_NOTIFY": "telegram",
-    "HETZNER_CATCHER_TELEGRAM_BOT_TOKEN": "demo-bot-token",
-    "HETZNER_CATCHER_TELEGRAM_CHAT_ID": "42",
-    "HETZNER_CATCHER_ADMIN_KEY": "demo-admin-key-0123456789",
-    "HETZNER_CATCHER_NAME": "web-2",
-    "HETZNER_CATCHER_TYPES": "cx43=16.00,cax31=21.00",
-    "HETZNER_CATCHER_CURRENCY": "EUR",
-    "HETZNER_CATCHER_LOCATIONS": "nbg1,fsn1,hel1",
-    "HETZNER_CATCHER_IMAGE": "ubuntu-24.04",
-    "HETZNER_CATCHER_SSH_KEYS": "deploy-key",
-    "HETZNER_CATCHER_PROJECT_MARKER": "marker",
-    "HETZNER_CATCHER_INTERVAL": "4"
+    // The key of the status page. Everything else is entered there, under "Set up".
+    "HETZNER_CATCHER_ADMIN_KEY": "demo-admin-key-0123456789"
   }
 }

@@ -85,7 +85,6 @@ export type Notify =
 export interface Config {
   token: string;
   notify: Notify;
-  adminKey: string;
   name: string;
   types: TypeCap[];
   currency: string;
@@ -290,7 +289,7 @@ function delivery(notify: Notify, transport: Transport): Deliver | undefined {
   }
 }
 
-/** Tells the owner through the one chosen channel: three attempts, five seconds apart. */
+/** Tells the owner through the one chosen channel: by default three attempts, five seconds apart. */
 export class Notifier {
   readonly channel: Notify["channel"];
   readonly #deliver: Deliver | undefined;
@@ -310,9 +309,9 @@ export class Notifier {
   }
 
   /** True when the message was delivered, or when the owner chose not to be told. */
-  async send(text: string): Promise<boolean> {
+  async send(text: string, attempts = 3): Promise<boolean> {
     if (!this.#deliver) return true;
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
       if (attempt > 1) await this.#sleep(5);
       let failure: string | undefined;
       try {
@@ -341,7 +340,6 @@ const SETTINGS = [
   "EMAIL_ACCOUNT_ID",
   "EMAIL_FROM",
   "EMAIL_TO",
-  "ADMIN_KEY",
   "NAME",
   "TYPES",
   "CURRENCY",
@@ -373,10 +371,23 @@ function validAdminKey(value: string): boolean {
   return PRINTABLE.test(value) && value.length >= ADMIN_KEY_LENGTH;
 }
 
-/** The admin key when it is usable. The Worker needs it before anything else is read. */
+const ADMIN_KEY = `${PREFIX}ADMIN_KEY`;
+
+/**
+ * The admin key when it is usable. It is the sign-in key of the Worker and its only secret:
+ * every other setting is kept by the catcher itself.
+ */
 export function adminKey(environment: Record<string, unknown>): string | undefined {
-  const value = environment[`${PREFIX}ADMIN_KEY`];
+  const value = environment[ADMIN_KEY];
   return typeof value === "string" && validAdminKey(value.trim()) ? value.trim() : undefined;
+}
+
+/** Settings still bound to the Worker from the time they were its secrets. They are not read. */
+export function leftovers(environment: Record<string, unknown>): string[] {
+  return Object.keys(environment)
+    .filter((key) => key.startsWith(PREFIX) && key !== ADMIN_KEY)
+    .sort()
+    .map((key) => `${key} is still set on the Worker and is no longer read: delete it there`);
 }
 
 function list(value: string): string[] {
@@ -388,7 +399,7 @@ function unique(values: string[]): boolean {
 }
 
 /**
- * Read every setting from the Worker environment. Returns the configuration, or the list of
+ * Read every setting from the stored record. Returns the configuration, or the list of
  * problems naming the settings and never a value.
  */
 export function loadConfig(environment: Record<string, unknown>): { config: Config } | { errors: string[] } {
@@ -454,11 +465,6 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
       to: required("EMAIL_TO", address, "is not an e-mail address"),
     };
   }
-  const adminKey = required(
-    "ADMIN_KEY",
-    validAdminKey,
-    `needs at least ${ADMIN_KEY_LENGTH} printable characters without spaces`,
-  );
   const name = required(
     "NAME",
     (value) => HOSTNAME.test(value) && value !== REHEARSAL_NAME,
@@ -528,7 +534,6 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
     config: {
       token,
       notify,
-      adminKey,
       name,
       types,
       currency,
@@ -556,8 +561,23 @@ export function describeConfig(config: Config): [string, string][] {
     ["User data", config.userData === undefined ? "none" : `${new TextEncoder().encode(config.userData).length} bytes`],
     ["Notifications", NOTIFY_TEXT[config.notify.channel]],
     ["Hetzner API token", "set"],
-    ["Admin key", "set"],
   ];
+}
+
+/** What the pages may know about the configuration: no secret is in it. */
+export interface Shown {
+  name: string;
+  types: TypeCap[];
+  locations: string[];
+  currency: string;
+  /** A tuple does not survive the call out of the Durable Object, so each row is an object. */
+  rows: { name: string; value: string }[];
+}
+
+export function show(config: Config): Shown {
+  const { name, types, locations, currency } = config;
+  const rows = describeConfig(config).map(([label, value]) => ({ name: label, value }));
+  return { name, types, locations, currency, rows };
 }
 
 const NOTIFY_TEXT: Record<Notify["channel"], string> = {
@@ -584,18 +604,36 @@ export function isOurs(server: Json): boolean {
   return optional(server.labels, LABEL[0]) === LABEL[1];
 }
 
-/** Every server type in one request per page. The API filters by one name only. */
-export async function listTypes(api: Hetzner): Promise<Json[]> {
+/** Every entry of a listing, 50 per request. More than `pages` requests is taken as an error. */
+export async function listAll(
+  api: Hetzner,
+  path: string,
+  key: string,
+  query: Record<string, string> = {},
+  pages = PAGE_LIMIT,
+): Promise<Json[]> {
   const all: Json[] = [];
   let page = 1;
-  for (let read = 0; read < PAGE_LIMIT; read += 1) {
-    const answer = await api.call("GET", "/server_types", { per_page: "50", page: String(page) });
-    all.push(...field<Json[]>(answer, "server_types"));
+  for (let read = 0; read < pages; read += 1) {
+    const answer = await api.call("GET", path, { ...query, per_page: "50", page: String(page) });
+    all.push(...field<Json[]>(answer, key));
     const next = optional(optional(answer.meta, "pagination"), "next_page");
     if (typeof next !== "number") return all;
     page = next;
   }
   throw new MalformedAnswer("pagination");
+}
+
+/** The currency the account is billed in. Reading it also proves that the token works. */
+export async function accountCurrency(api: Hetzner): Promise<string> {
+  const currency = optional(optional(await api.call("GET", "/pricing"), "pricing"), "currency");
+  if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) throw new MalformedAnswer("currency");
+  return currency;
+}
+
+/** Every server type in one request per page. The API filters by one name only. */
+export function listTypes(api: Hetzner): Promise<Json[]> {
+  return listAll(api, "/server_types", "server_types");
 }
 
 function wanted(all: Json[], config: Config): Json[] {

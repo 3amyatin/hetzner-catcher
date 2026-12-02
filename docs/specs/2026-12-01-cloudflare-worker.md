@@ -32,6 +32,8 @@ Checked against the official documentation on 2026-12-01, Workers Free plan: Dur
 
 ## Configuration
 
+Superseded on 2026-12-02 by [the setup in the browser](2026-12-02-web-setup.md): the settings are stored by the Worker, and only the admin key is a Worker secret. The rules of each setting below still hold.
+
 All settings are Worker variables or secrets named `HETZNER_CATCHER_*`; there is no file. Unknown `HETZNER_CATCHER_*` names, missing required values and malformed values are errors that the status page lists and that block every action. A blank optional value counts as unset.
 
 | Setting                       | Name (prefix omitted)              | Required          | Rule                                                       |

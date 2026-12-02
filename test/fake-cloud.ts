@@ -41,6 +41,10 @@ export class FakeCloud {
   emailAnswer: Json = { success: true, result: { delivered: ["owner@example.org"], permanent_bounces: [] } };
   actionStatus = "success";
   images: Record<string, number> = { x86: 111, arm: 222 };
+  /** The system images a listing without a filter names, each once per architecture. */
+  imageNames = ["ubuntu-24.04", "debian-13"];
+  /** Entries per page of the listings that the setup reads: 0 lists everything at once. */
+  listPage = 0;
   sshKeys = ["deploy-key"];
   currency = "EUR";
   pageSize = 50;
@@ -84,7 +88,7 @@ export class FakeCloud {
       this.messages.push(JSON.parse(body as string).text);
       return { status: this.notifyStatus, body: "{}" };
     }
-    if (parsed.host === "ntfy.example") {
+    if (parsed.host === "ntfy.example" || parsed.host === "ntfy.sh") {
       this.messages.push(body as string);
       return { status: this.notifyStatus, body: "{}" };
     }
@@ -145,18 +149,25 @@ export class FakeCloud {
         { server_types: all.slice((page - 1) * size, page * size), meta: { pagination: { page, next_page: next } } },
       ];
     }
+    if (call === "GET /images" && query.architecture === undefined) {
+      const all = this.imageNames.flatMap((name) =>
+        Object.keys(this.images).map((architecture) => ({ name, architecture })),
+      );
+      return [200, this.paged("images", all, query)];
+    }
     if (call === "GET /images") {
       const found = this.images[query.architecture as string];
       return [200, { images: found ? [{ id: found }] : [] }];
     }
     if (call === "GET /ssh_keys") {
+      const found = this.sshKeys.filter((name) => query.name === undefined || name === query.name);
       return [
         200,
-        {
-          ssh_keys: this.sshKeys
-            .filter((name) => query.name === undefined || name === query.name)
-            .map((name) => ({ name })),
-        },
+        this.paged(
+          "ssh_keys",
+          found.map((name) => ({ name })),
+          query,
+        ),
       ];
     }
     if (call === "POST /servers" && payload) {
@@ -191,6 +202,16 @@ export class FakeCloud {
       return [200, { action: { id: 6, status: "running" } }];
     }
     throw new Error(`unexpected request ${call}`);
+  }
+
+  paged(key: string, all: Json[], query: Record<string, string>): Json {
+    if (!this.listPage) return { [key]: all };
+    const page = Number(query.page ?? "1");
+    const next = page * this.listPage < all.length ? page + 1 : null;
+    return {
+      [key]: all.slice((page - 1) * this.listPage, page * this.listPage),
+      meta: { pagination: { next_page: next } },
+    };
   }
 
   orders(): Json[] {

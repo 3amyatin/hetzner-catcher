@@ -1,7 +1,8 @@
-import { adminKey, loadConfig } from "./catcher";
-import { type Answer, Catcher } from "./object";
-import { loginPage, setupPage, statusPage } from "./page";
+import { adminKey } from "./catcher";
+import { type Answer, Catcher, running } from "./object";
+import { failedPage, formPage, keyPage, lockedPage, loginPage, statusPage, tokenPage } from "./page";
 import { runtime } from "./runtime";
+import type { Form } from "./wizard";
 
 export { Catcher };
 
@@ -33,8 +34,42 @@ function text(status: number, body: string): Response {
   return new Response(body, { status, headers: { ...HEADERS, "Content-Type": "text/plain; charset=utf-8" } });
 }
 
-function redirect(headers: Record<string, string> = {}): Response {
-  return new Response(null, { status: 303, headers: { ...HEADERS, Location: "/", ...headers } });
+function redirect(headers: Record<string, string> = {}, location = "/"): Response {
+  return new Response(null, { status: 303, headers: { ...HEADERS, Location: location, ...headers } });
+}
+
+/** The setup pages. While the catcher runs they all answer "Disarm first", and nothing is read from Hetzner. */
+async function setup(request: Request, path: string, catcher: DurableObjectStub<Catcher>): Promise<Response> {
+  const post = request.method === "POST";
+  if (running((await catcher.view()).state)) return html(409, lockedPage());
+  if (post && path === "/setup/delete") {
+    const answer = await catcher.deleteSettings();
+    return html(200, statusPage(await catcher.view(), answer));
+  }
+  if (!post && path === "/setup/token") return html(200, tokenPage());
+  let notice: Answer | undefined;
+  if (post && path === "/setup/token") {
+    const token = (await request.formData()).get("token");
+    notice = await catcher.setupToken(typeof token === "string" ? token : "");
+    if (!notice.ok) return html(200, tokenPage(notice));
+  } else if (post && path === "/setup") {
+    const fields = new Map<string, string[]>();
+    for (const [name, value] of await request.formData()) {
+      if (typeof value !== "string") continue;
+      const values = fields.get(name) ?? [];
+      values.push(value);
+      fields.set(name, values);
+    }
+    const form: Form = Object.fromEntries(fields);
+    notice = await catcher.saveSetup(form);
+    if (notice.ok && !form.find) return html(200, statusPage(await catcher.view(), notice));
+  } else if (post || path !== "/setup") {
+    return text(404, "not found");
+  }
+  const data = await catcher.setup();
+  if (data.step === "locked") return html(409, lockedPage());
+  if (data.step === "failed") return html(502, failedPage(data.message));
+  return html(200, data.step === "token" ? tokenPage(data.notice ?? notice) : formPage(data, notice));
 }
 
 const encoder = new TextEncoder();
@@ -86,7 +121,7 @@ export default {
     const url = new URL(request.url);
     const settings = env as unknown as Record<string, unknown>;
     const key = adminKey(settings);
-    if (!key) return html(503, setupPage());
+    if (!key) return html(503, keyPage());
 
     const post = request.method === "POST";
     if (!post && request.method !== "GET") return text(405, "method not allowed");
@@ -108,21 +143,19 @@ export default {
     if (post && url.pathname === "/logout") return redirect({ "Set-Cookie": cookie("", 0) });
 
     const catcher = env.CATCHER.getByName("catcher");
-    const loaded = loadConfig(settings);
-    const shown = "config" in loaded ? { config: loaded.config, errors: [] } : { errors: loaded.errors };
-
-    if (!post && url.pathname === "/") return html(200, statusPage(await catcher.view(), shown));
+    if (!post && url.pathname === "/") return html(200, statusPage(await catcher.view()));
     if (!post && url.pathname === "/status.json") {
-      const { state, alarmAt, now } = await catcher.view();
-      return Response.json({ state, alarmAt, now, errors: shown.errors }, { headers: HEADERS });
+      const { state, alarmAt, now, settings: stored } = await catcher.view();
+      return Response.json({ state, alarmAt, now, setUp: stored.present, errors: stored.errors }, { headers: HEADERS });
     }
+    if (url.pathname === "/setup" || url.pathname.startsWith("/setup/")) return setup(request, url.pathname, catcher);
     const action = ACTIONS.find((name) => post && url.pathname === `/${name}`);
     if (!action) return text(404, "not found");
     const confirmed = !CONFIRMED.includes(action) || (await request.formData()).get("confirm") === "yes";
     const answer = confirmed
       ? await act(catcher, action)
       : { ok: false, message: "Tick the box to confirm an action that spends money." };
-    return html(200, statusPage(await catcher.view(), shown, answer));
+    return html(200, statusPage(await catcher.view(), answer));
   },
 
   async scheduled(_controller, env): Promise<void> {

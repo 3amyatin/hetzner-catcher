@@ -460,7 +460,7 @@ suite("secrets", () => {
     const fine = harness(cloud({ cx43: ["nbg1"] }));
     for (const h of [failing, unexpected, fine]) {
       const text = everything(h, await run(h));
-      for (const secret of [CONFIG.token, "bot-secret", CONFIG.adminKey]) expect(text).not.toContain(secret);
+      for (const secret of [CONFIG.token, "bot-secret"]) expect(text).not.toContain(secret);
     }
     expect(await run(harness(unexpected.cloud))).toMatchObject({ reason: "unexpected TypeError" });
   });

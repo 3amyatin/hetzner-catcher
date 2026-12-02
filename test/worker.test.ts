@@ -10,9 +10,10 @@ import { afterEach, beforeEach, expect, it, describe as suite } from "vitest";
 import worker from "../src/index";
 import { runtime } from "../src/runtime";
 import { cloud, type FakeCloud } from "./fake-cloud";
-import { CONFIG } from "./helpers";
+import { ADMIN_KEY, CONFIG } from "./helpers";
+import { call, signIn } from "./http";
+import { seed } from "./seed";
 
-const ORIGIN = "https://catcher.example";
 const original = { ...runtime };
 let fake: FakeCloud;
 let clock: number;
@@ -29,35 +30,6 @@ afterEach(async () => {
   Object.assign(runtime, original);
   await reset();
 });
-
-interface Options {
-  method?: string;
-  cookie?: string;
-  origin?: string | null;
-  form?: Record<string, string>;
-  settings?: Record<string, unknown>;
-}
-
-function call(path: string, options: Options = {}): Promise<Response> {
-  const headers = new Headers();
-  if (options.cookie) headers.set("Cookie", options.cookie);
-  const method = options.method ?? (options.form ? "POST" : "GET");
-  if (method !== "GET" && options.origin !== null) headers.set("Origin", options.origin ?? ORIGIN);
-  const body = options.form ? new URLSearchParams(options.form) : undefined;
-  const request = new Request(ORIGIN + path, { method, headers, body, redirect: "manual" });
-  return worker.fetch(request as never, { ...env, ...options.settings } as Env);
-}
-
-async function signIn(): Promise<string> {
-  const response = await call("/login", { form: { key: CONFIG.adminKey } });
-  expect(response.status).toBe(303);
-  expect(response.headers.get("Location")).toBe("/");
-  const cookie = response.headers.get("Set-Cookie") as string;
-  expect(cookie).toMatch(
-    /^__Host-session=\d+\.[0-9a-f]{64}; Path=\/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict$/,
-  );
-  return cookie.split(";")[0] as string;
-}
 
 const objects = async (): Promise<number> => (await listDurableObjectIds(env.CATCHER)).length;
 
@@ -77,7 +49,7 @@ suite("without a session", () => {
   });
 
   it("refuses a wrong key, a forged session and an expired one", async () => {
-    const wrong = await call("/login", { form: { key: "x".repeat(CONFIG.adminKey.length) } });
+    const wrong = await call("/login", { form: { key: "x".repeat(ADMIN_KEY.length) } });
     expect(wrong.status).toBe(401);
     expect(await wrong.text()).toContain("That is not the admin key.");
     expect((await call("/login", { form: {} })).status).toBe(401);
@@ -102,7 +74,7 @@ suite("without a session", () => {
     const cookie = await signIn();
     expect((await call("/arm", { cookie, form: { confirm: "yes" }, origin: "https://evil.example" })).status).toBe(403);
     expect((await call("/arm", { cookie, form: { confirm: "yes" }, origin: null })).status).toBe(403);
-    expect((await call("/login", { form: { key: CONFIG.adminKey }, origin: "https://evil.example" })).status).toBe(403);
+    expect((await call("/login", { form: { key: ADMIN_KEY }, origin: "https://evil.example" })).status).toBe(403);
     expect(await objects()).toBe(0);
   });
 
@@ -122,6 +94,8 @@ suite("without a session", () => {
 });
 
 suite("with a session", () => {
+  beforeEach(() => seed());
+
   it("shows the status page with protective headers and without a secret", async () => {
     const cookie = await signIn();
     const response = await call("/", { cookie });
@@ -135,7 +109,7 @@ suite("with a session", () => {
     for (const expected of ["idle", "cx43", "up to 16.00", "not polled yet", "deploy-key", 'action="/arm"']) {
       expect(page).toContain(expected);
     }
-    for (const secret of [CONFIG.token, "bot-secret", CONFIG.adminKey, "cloud-config"]) {
+    for (const secret of [CONFIG.token, "bot-secret", ADMIN_KEY, "cloud-config"]) {
       expect(page).not.toContain(secret);
     }
     expect(page).not.toContain("http-equiv");
@@ -151,6 +125,7 @@ suite("with a session", () => {
     expect((await (await call("/status.json", { cookie })).json()) as object).toMatchObject({
       state: { phase: "idle" },
       alarmAt: null,
+      setUp: true,
       errors: [],
     });
     expect(fake.seen).toEqual([]);
@@ -203,14 +178,16 @@ suite("with a session", () => {
 
   it("lists the errors of the settings instead of the actions", async () => {
     const cookie = await signIn();
-    const settings = { HETZNER_CATCHER_TYPES: "cx43", HETZNER_CATCHER_EXTRA: "<b>x</b>" };
-    const page = await (await call("/", { cookie, settings })).text();
+    await seed({ HETZNER_CATCHER_TYPES: "cx43", HETZNER_CATCHER_EXTRA: "<b>x</b>" });
+    const page = await (await call("/", { cookie })).text();
     expect(page).toContain("unknown setting HETZNER_CATCHER_EXTRA");
     expect(page).toContain("HETZNER_CATCHER_TYPES needs pairs");
     expect(page).not.toContain('action="/arm"');
     expect(page).not.toContain('action="/preflight"');
-    const status = (await (await call("/status.json", { cookie, settings })).json()) as { errors: string[] };
+    expect(page).toContain("Continue the setup");
+    const status = (await (await call("/status.json", { cookie })).json()) as { errors: string[]; setUp: boolean };
     expect(status.errors).toHaveLength(2);
+    expect(status.setUp).toBe(true);
   });
 
   it("signs out and knows no other path", async () => {
@@ -226,6 +203,7 @@ suite("with a session", () => {
 suite("the cron trigger", () => {
   it("restarts a lost alarm", async () => {
     const catcher = env.CATCHER.getByName("catcher");
+    await seed();
     await catcher.arm();
     await runInDurableObject(catcher, (_instance, state) => state.storage.deleteAlarm());
     await worker.scheduled(createScheduledController(), env as Env);

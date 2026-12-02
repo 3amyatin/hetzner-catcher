@@ -1,9 +1,9 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-import { SETTINGS } from "./test/settings.ts";
+import { BINDINGS } from "./test/settings.ts";
 
 export default defineConfig({
-  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: SETTINGS } })],
+  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: BINDINGS } })],
   test: {
     include: ["test/**/*.test.ts"],
     coverage: {

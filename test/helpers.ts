@@ -16,12 +16,11 @@ import {
 } from "../src/catcher";
 import type { FakeCloud } from "./fake-cloud";
 
-export { SETTINGS } from "./settings";
+export { ADMIN_KEY, SETTINGS } from "./settings";
 
 export const CONFIG: Config = {
   token: "hetzner-secret",
   notify: { channel: "telegram", botToken: "bot-secret", chatId: "42" },
-  adminKey: "admin-secret-0123456789abcdef",
   name: "target",
   types: [
     { name: "cx43", cap: "16.00" },

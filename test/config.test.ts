@@ -4,11 +4,12 @@ import {
   compareDecimal,
   describeConfig,
   fingerprint,
+  leftovers,
   loadConfig,
   money,
   REHEARSAL_NAME,
 } from "../src/catcher";
-import { CONFIG, SETTINGS } from "./helpers";
+import { ADMIN_KEY, CONFIG, SETTINGS } from "./helpers";
 
 /** The usual settings with some changed; `undefined` removes one. */
 function load(change: Record<string, unknown>): ReturnType<typeof loadConfig> {
@@ -23,18 +24,18 @@ function errors(change: Record<string, unknown>): string[] {
 }
 
 suite("configuration", () => {
-  it("reads every setting from the environment and ignores other bindings", () => {
+  it("reads every setting from the stored record and ignores other names", () => {
     expect(loadConfig({ ...SETTINGS, CATCHER: {}, OTHER: "x" })).toEqual({ config: CONFIG });
   });
 
   it("names every missing required setting, also when it is only blank", () => {
-    const required = ["HCLOUD_TOKEN", "NOTIFY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "ADMIN_KEY", "NAME", "TYPES"];
+    const required = ["HCLOUD_TOKEN", "NOTIFY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "NAME", "TYPES"];
     for (const name of [...required, "CURRENCY", "LOCATIONS", "IMAGE", "SSH_KEYS"]) {
       expect(errors({ [`HETZNER_CATCHER_${name}`]: undefined })).toEqual([`HETZNER_CATCHER_${name} is missing`]);
       expect(errors({ [`HETZNER_CATCHER_${name}`]: "  " })).toEqual([`HETZNER_CATCHER_${name} is missing`]);
     }
     expect(loadConfig({})).toMatchObject({ errors: expect.arrayContaining(["HETZNER_CATCHER_NAME is missing"]) });
-    expect("errors" in loadConfig({}) && (loadConfig({}) as { errors: string[] }).errors).toHaveLength(9);
+    expect("errors" in loadConfig({}) && (loadConfig({}) as { errors: string[] }).errors).toHaveLength(8);
   });
 
   it("treats a blank optional setting as unset and uses the default interval", () => {
@@ -130,8 +131,6 @@ suite("configuration", () => {
   const malformed: [string, string][] = [
     ["TELEGRAM_CHAT_ID", "me"],
     ["NOTIFY", "pigeon"],
-    ["ADMIN_KEY", "too-short"],
-    ["ADMIN_KEY", "with a space inside it, long enough"],
     ["NAME", "Target"],
     ["NAME", "-target"],
     ["NAME", REHEARSAL_NAME],
@@ -184,7 +183,7 @@ suite("configuration", () => {
 
   it("describes itself without a secret", () => {
     const text = JSON.stringify(describeConfig(CONFIG));
-    for (const secret of [CONFIG.token, "bot-secret", CONFIG.adminKey, CONFIG.userData as string]) {
+    for (const secret of [CONFIG.token, "bot-secret", CONFIG.userData as string]) {
       expect(text).not.toContain(JSON.stringify(secret).slice(1, -1));
     }
     expect(text).toContain("cx43 up to 16.00, cax31 up to 21.00");
@@ -205,10 +204,23 @@ suite("configuration", () => {
   });
 
   it("finds a usable admin key on its own", () => {
-    expect(adminKey(SETTINGS)).toBe(CONFIG.adminKey);
-    expect(adminKey({ HETZNER_CATCHER_ADMIN_KEY: ` ${CONFIG.adminKey}\n` })).toBe(CONFIG.adminKey);
+    expect(adminKey({ HETZNER_CATCHER_ADMIN_KEY: ` ${ADMIN_KEY}\n` })).toBe(ADMIN_KEY);
     expect(adminKey({ HETZNER_CATCHER_ADMIN_KEY: "short" })).toBeUndefined();
+    expect(adminKey({ HETZNER_CATCHER_ADMIN_KEY: "with a space inside it, long enough" })).toBeUndefined();
+    expect(adminKey({ HETZNER_CATCHER_ADMIN_KEY: 5 })).toBeUndefined();
     expect(adminKey({})).toBeUndefined();
+  });
+
+  it("is no setting of the catcher, and names every other one that is still on the Worker", () => {
+    expect(loadConfig({ ...SETTINGS, HETZNER_CATCHER_ADMIN_KEY: ADMIN_KEY })).toEqual({
+      errors: ["unknown setting HETZNER_CATCHER_ADMIN_KEY"],
+    });
+    expect(leftovers({ HETZNER_CATCHER_ADMIN_KEY: ADMIN_KEY, CATCHER: {} })).toEqual([]);
+    expect(leftovers({ ...SETTINGS, HETZNER_CATCHER_ADMIN_KEY: ADMIN_KEY })).toHaveLength(Object.keys(SETTINGS).length);
+    expect(leftovers({ HETZNER_CATCHER_NAME: "target", HETZNER_CATCHER_HCLOUD_TOKEN: "secret-value" })).toEqual([
+      "HETZNER_CATCHER_HCLOUD_TOKEN is still set on the Worker and is no longer read: delete it there",
+      "HETZNER_CATCHER_NAME is still set on the Worker and is no longer read: delete it there",
+    ]);
   });
 });
 

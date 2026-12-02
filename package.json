@@ -38,6 +38,13 @@
     "type": "git",
     "url": "git+https://github.com/3amyatin/hetzner-catcher.git"
   },
+  "cloudflare": {
+    "bindings": {
+      "HETZNER_CATCHER_ADMIN_KEY": {
+        "description": "Your password for the status page: 24 or more random characters without spaces."
+      }
+    }
+  },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@cloudflare/vitest-plugin": "^1.9.2",

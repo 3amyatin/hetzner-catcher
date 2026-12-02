@@ -41,7 +41,7 @@
   "cloudflare": {
     "bindings": {
       "HETZNER_CATCHER_ADMIN_KEY": {
-        "description": "Your password for the status page: 24 or more random characters without spaces."
+        "description": "Your password for the status page: 24 or more random characters without spaces, for example from a password manager or `openssl rand -hex 24`."
       }
     }
   },

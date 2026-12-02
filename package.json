@@ -1,6 +1,6 @@
 {
   "name": "hetzner-catcher",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Order one Hetzner Cloud server the moment a wanted type is in stock, exactly once, then stop",
   "keywords": [

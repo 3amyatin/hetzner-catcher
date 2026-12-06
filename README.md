@@ -32,7 +32,9 @@ npx wrangler secret put HETZNER_CATCHER_ADMIN_KEY
 
 The last command asks for the admin key: your password for the status page, 24 or more random characters without spaces. `node -p "crypto.randomBytes(24).toString('hex')"` prints one.
 
-Open the address that `wrangler deploy` printed, sign in with the admin key, and:
+No terminal? [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/3amyatin/hetzner-catcher) copies this repository into your GitHub account, asks for the admin key and deploys it from there.
+
+Open the address that `wrangler deploy` or the Cloudflare dashboard shows, sign in with the admin key, and:
 
 1. Press **Set up**. Paste the Hetzner API token, then pick the server types with your price limits, the locations, the image, your SSH keys and how you want to be told. The lists and prices come from your Hetzner project, so you pick instead of typing. It orders nothing.
 2. Press **Preflight**. It checks your settings and sends a test message. It costs nothing.

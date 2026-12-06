@@ -50,6 +50,7 @@ You choose one in the setup:
 | -------- | ----------------------------- | ------------------------------------------------ |
 | Telegram | a message from your own bot   | a bot from [@BotFather](https://t.me/BotFather)  |
 | ntfy     | a push message on your phone  | the [ntfy](https://ntfy.sh) app and a topic name |
+| Pushover | a push message on your phone  | the [Pushover](https://pushover.net) app         |
 | E-mail   | an e-mail, sent by Cloudflare | a domain on Cloudflare                           |
 | None     | nothing: you look at the page | nothing                                          |
 

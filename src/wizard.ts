@@ -13,7 +13,16 @@ export type Settings = Record<string, string>;
 export type Form = Record<string, string[]>;
 
 /** Settings that no page ever shows. A page only says that they are set. */
-export const SECRETS = ["HCLOUD_TOKEN", "TELEGRAM_BOT_TOKEN", "NTFY_URL", "NTFY_TOKEN", "EMAIL_API_TOKEN", "USER_DATA"];
+export const SECRETS = [
+  "HCLOUD_TOKEN",
+  "TELEGRAM_BOT_TOKEN",
+  "NTFY_URL",
+  "NTFY_TOKEN",
+  "PUSHOVER_TOKEN",
+  "PUSHOVER_USER",
+  "EMAIL_API_TOKEN",
+  "USER_DATA",
+];
 
 export const LINKS = {
   token: "https://docs.hetzner.com/cloud/api/getting-started/generating-api-token/",
@@ -21,6 +30,8 @@ export const LINKS = {
   userData: "https://cloudinit.readthedocs.io/en/latest/reference/examples.html",
   bot: "https://core.telegram.org/bots/features#botfather",
   ntfy: "https://docs.ntfy.sh/subscribe/phone/",
+  pushoverApp: "https://pushover.net/apps/build",
+  pushoverUser: "https://pushover.net/",
   email: "https://developers.cloudflare.com/email-service/get-started/send-emails/",
 };
 
@@ -128,7 +139,15 @@ function ranked(form: Form, prefix: string): string[] {
 }
 
 const PLAIN = ["TELEGRAM_CHAT_ID", "EMAIL_ACCOUNT_ID", "EMAIL_FROM", "EMAIL_TO"];
-const TYPED_SECRETS = ["TELEGRAM_BOT_TOKEN", "NTFY_URL", "NTFY_TOKEN", "EMAIL_API_TOKEN", "USER_DATA"];
+const TYPED_SECRETS = [
+  "TELEGRAM_BOT_TOKEN",
+  "NTFY_URL",
+  "NTFY_TOKEN",
+  "PUSHOVER_TOKEN",
+  "PUSHOVER_USER",
+  "EMAIL_API_TOKEN",
+  "USER_DATA",
+];
 
 /**
  * The stored settings after this form. The token and the currency come from the token step and

@@ -35,7 +35,7 @@ The setup has two steps. First the Hetzner API token: it is checked with one rea
 | Locations                    | yes      | Wanted locations in order of preference                                                                       |
 | System image                 | yes      | For example `ubuntu-24.04`                                                                                    |
 | SSH keys                     | yes      | Keys of the project, at most 6                                                                                |
-| How you are told             | yes      | Telegram, ntfy, e-mail or not at all. See [Notifications](#notifications)                                     |
+| How you are told             | yes      | Telegram, ntfy, Pushover, e-mail or not at all. See [Notifications](#notifications)                           |
 | A server that already exists | no       | Proves before every start that the token belongs to the project you have in mind                              |
 | Seconds between polls        | no       | 4 to 3600. Default 15                                                                                         |
 | Cloud-init user data         | no       | At most 32 KiB                                                                                                |
@@ -59,11 +59,13 @@ Exactly one channel is used. There is no fallback from one to another: when the 
 | -------- | ----------------------------------------------------------------------------------------- |
 | Telegram | the token of your bot and the chat it writes to (a number, or `@channelname`)             |
 | ntfy     | the https address of one topic, and optionally the access token of your ntfy account      |
+| Pushover | the API token of a Pushover application and your user key                                 |
 | E-mail   | a Cloudflare API token, your Cloudflare account id, a sender address and your own address |
 | None     | nothing                                                                                   |
 
 - **Telegram.** Create a bot with [@BotFather](https://t.me/BotFather) and send it a message first, or it may not write to you. **Find my chat** then fills in the chat of that message.
 - **ntfy.** Install the app and subscribe to a topic with a long random name. The setup proposes one; subscribe to it before you save, because no page shows it again. The name is the only protection: whoever knows it reads your messages, which hold the addresses of the new server. A public ntfy server limits anonymous senders by their network address, and Workers share theirs with others; with an ntfy account, set the access token.
+- **Pushover.** Install the [Pushover](https://pushover.net) app, [create an application](https://pushover.net/apps/build) for its API token, and copy your user key from the dashboard. Both are 30 letters and digits. The first line of a message is its title, and the catcher shortens a title to 250 and a message to 1024 characters. Pushover is a one-time purchase per platform after a 30-day trial.
 - **E-mail.** It is sent by [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/), which is in beta. Your domain must use Cloudflare DNS and be onboarded in the dashboard under Email Service; the sender is an address on that domain. On the Workers Free plan Cloudflare delivers only to verified destination addresses of your account. The API token needs the permission "Email Sending: Edit". The first line of a message is the subject.
 - **None.** Nothing is sent. The status page is the only place where you see a purchase or a stop, so look at it.
 

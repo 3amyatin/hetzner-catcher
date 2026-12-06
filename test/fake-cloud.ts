@@ -92,6 +92,11 @@ export class FakeCloud {
       this.messages.push(body as string);
       return { status: this.notifyStatus, body: "{}" };
     }
+    if (parsed.host === "api.pushover.net") {
+      const fields = new URLSearchParams(body as string);
+      this.messages.push(`${fields.get("title")}\n${fields.get("message")}`);
+      return { status: this.notifyStatus, body: '{"status":1}' };
+    }
     if (parsed.host === "api.cloudflare.com") {
       this.messages.push(JSON.parse(body as string).text);
       return { status: this.notifyStatus, body: JSON.stringify(this.emailAnswer) };

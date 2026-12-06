@@ -47,6 +47,8 @@ const FORM: [string, string][] = [
   ["telegram_chat_id", "42"],
   ["ntfy_url", ""],
   ["ntfy_token", ""],
+  ["pushover_token", ""],
+  ["pushover_user", ""],
   ["email_api_token", ""],
   ["email_account_id", ""],
   ["email_from", ""],
@@ -148,7 +150,11 @@ suite("the setup, from nothing to a passing preflight", () => {
   });
 
   it("shows the stored choices again, and no stored secret", async () => {
-    await seed({ HETZNER_CATCHER_NTFY_URL: "https://ntfy.example/quiet-topic", HETZNER_CATCHER_NTFY_TOKEN: "tk_x" });
+    await seed({
+      HETZNER_CATCHER_NTFY_URL: "https://ntfy.example/quiet-topic",
+      HETZNER_CATCHER_NTFY_TOKEN: "tk_x",
+      HETZNER_CATCHER_PUSHOVER_USER: "quietuserquietuserquietuser123",
+    });
     fake.types.set("cx23", serverType("cx23", "x86", "4.4900", LOCATIONS));
     const shown = await page("/setup");
     expect(hetzner()).toHaveLength(4);
@@ -167,11 +173,20 @@ suite("the setup, from nothing to a passing preflight", () => {
       'name="interval" value="15"',
       'name="remove:ntfy_token"',
       'name="remove:user_data"',
+      'name="notify" value="pushover"',
       'placeholder="set: leave empty to keep it"',
     ]) {
       expect(shown).toContain(kept);
     }
-    for (const secret of [CONFIG.token, "bot-secret", "quiet-topic", "tk_x", "cloud-config", "https://ntfy.sh/"]) {
+    for (const secret of [
+      CONFIG.token,
+      "bot-secret",
+      "quiet-topic",
+      "tk_x",
+      "quietuser",
+      "cloud-config",
+      "https://ntfy.sh/",
+    ]) {
       expect(shown).not.toContain(secret);
     }
   });
@@ -309,6 +324,8 @@ suite("secrets", () => {
           telegram_bot_token: "MARKED-bot",
           ntfy_url: "https://ntfy.example/MARKED-topic",
           ntfy_token: "MARKED-ntfy",
+          pushover_token: "MARKED-pushover",
+          pushover_user: "MARKED-pushuser",
           email_api_token: "MARKED-email",
           user_data: "#cloud-config\n# MARKED-userdata\n",
         }),
@@ -335,7 +352,7 @@ suite("secrets", () => {
     ]);
     expect(everything).not.toContain("MARKED");
     expect(everything).not.toContain(ADMIN_KEY);
-    for (const secret of ["hetzner", "bot", "topic", "ntfy", "email", "userdata"]) {
+    for (const secret of ["hetzner", "bot", "topic", "ntfy", "pushover", "pushuser", "email", "userdata"]) {
       expect(JSON.stringify(stored.settings)).toContain(`MARKED-${secret}`);
     }
     // The token went to Hetzner only, the bot token to Telegram only.
@@ -343,7 +360,7 @@ suite("secrets", () => {
       const sent = url + JSON.stringify(headers);
       if (sent.includes("MARKED-hetzner")) expect(url).toMatch(/^https:\/\/api\.hetzner\.cloud\//);
       if (sent.includes("MARKED-bot")) expect(url).toMatch(/^https:\/\/api\.telegram\.org\//);
-      expect(sent).not.toMatch(/MARKED-(topic|ntfy|email|userdata)/);
+      expect(sent).not.toMatch(/MARKED-(topic|ntfy|pushover|pushuser|email|userdata)/);
     }
   });
 

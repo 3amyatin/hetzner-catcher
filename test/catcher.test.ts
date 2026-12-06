@@ -522,6 +522,11 @@ suite("the clients", () => {
 
 suite("the notification channel", () => {
   const NTFY: Notify = { channel: "ntfy", url: "https://ntfy.example/topic-secret", token: "ntfy-secret" };
+  const PUSHOVER: Notify = {
+    channel: "pushover",
+    appToken: "appSecretappSecretappSecret123",
+    userKey: "userSecretuserSecretuserSecre1",
+  };
   const EMAIL: Notify = {
     channel: "email",
     apiToken: "mail-secret",
@@ -545,6 +550,36 @@ suite("the notification channel", () => {
     const open = using({ channel: "ntfy", url: "https://ntfy.example/topic-secret" });
     await run(open);
     expect(sent(open)[0]?.headers).toEqual({ "Content-Type": "text/plain; charset=utf-8" });
+  });
+
+  it("is Pushover: one form post, the first line as the title, within Pushover's limits", async () => {
+    const h = using(PUSHOVER);
+    expect(await run(h)).toMatchObject({ status: "bought", result: { action: "success" } });
+    expect(h.cloud.messages).toHaveLength(3);
+    expect(h.cloud.messages[1]).toMatch(/^Hetzner catcher: bought target/);
+    for (const { url, headers } of sent(h)) {
+      expect(url).toBe("https://api.pushover.net/1/messages.json");
+      expect(headers).toEqual({ "Content-Type": "application/x-www-form-urlencoded" });
+    }
+
+    const bodies: URLSearchParams[] = [];
+    const notifier = new Notifier(
+      PUSHOVER,
+      async (_method, _url, _headers, body) => {
+        bodies.push(new URLSearchParams(body as string));
+        return { status: 200, body: '{"status":1}' };
+      },
+      async () => {},
+      () => {},
+    );
+    expect(await notifier.send(`${"t".repeat(300)}\n${"ü".repeat(2000)}`)).toBe(true);
+    expect(await notifier.send("one line only")).toBe(true);
+    const [long, short] = bodies;
+    expect(long?.get("token")).toBe("appSecretappSecretappSecret123");
+    expect(long?.get("user")).toBe("userSecretuserSecretuserSecre1");
+    expect(long?.get("title")).toBe("t".repeat(250));
+    expect(long?.get("message")).toBe("ü".repeat(1024));
+    expect([short?.get("title"), short?.get("message")]).toEqual(["one line only", "one line only"]);
   });
 
   it("is e-mail: one message through the Cloudflare API, its first line as the subject", async () => {
@@ -635,12 +670,13 @@ suite("the notification channel", () => {
   });
 
   it("keeps its secrets out of every log line, record and message", async () => {
-    for (const notify of [NTFY, EMAIL]) {
+    for (const notify of [NTFY, PUSHOVER, EMAIL]) {
       const failing = using(notify);
       failing.cloud.notifyStatus = 500;
       for (const h of [failing, using(notify)]) {
         const text = everything(h, await run(h));
-        for (const secret of ["ntfy-secret", "topic-secret", "mail-secret"]) expect(text).not.toContain(secret);
+        for (const secret of ["ntfy-secret", "topic-secret", "mail-secret", "Secret"])
+          expect(text).not.toContain(secret);
       }
     }
   });

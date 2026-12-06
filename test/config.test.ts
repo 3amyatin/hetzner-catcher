@@ -82,6 +82,31 @@ suite("configuration", () => {
       ]);
     }
 
+    const pushover = {
+      ...without,
+      HETZNER_CATCHER_NOTIFY: "pushover",
+      HETZNER_CATCHER_PUSHOVER_TOKEN: "azGDORePK8gMaC0QOYAMyEEuzJnyUi",
+      HETZNER_CATCHER_PUSHOVER_USER: "uQiRzpo4DXghDmr9QzzfQu27cmVRsG",
+    };
+    expect(load(pushover)).toMatchObject({
+      config: {
+        notify: {
+          channel: "pushover",
+          appToken: "azGDORePK8gMaC0QOYAMyEEuzJnyUi",
+          userKey: "uQiRzpo4DXghDmr9QzzfQu27cmVRsG",
+        },
+      },
+    });
+    expect(errors({ ...without, HETZNER_CATCHER_NOTIFY: "pushover" })).toEqual([
+      "HETZNER_CATCHER_PUSHOVER_TOKEN is missing",
+      "HETZNER_CATCHER_PUSHOVER_USER is missing",
+    ]);
+    for (const key of ["short", "azGDORePK8gMaC0QOYAMyEEuzJnyU!", "azGDORePK8gMaC0QOYAMyEEuzJnyUiX"]) {
+      expect(errors({ ...pushover, HETZNER_CATCHER_PUSHOVER_USER: key })).toEqual([
+        "HETZNER_CATCHER_PUSHOVER_USER is not 30 letters and digits",
+      ]);
+    }
+
     const email = {
       ...without,
       HETZNER_CATCHER_NOTIFY: "email",

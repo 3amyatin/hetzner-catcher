@@ -8,6 +8,7 @@
 export const API = "https://api.hetzner.cloud/v1";
 export const TELEGRAM = "https://api.telegram.org";
 export const CLOUDFLARE = "https://api.cloudflare.com/client/v4";
+export const PUSHOVER = "https://api.pushover.net/1/messages.json";
 export const LABEL = ["managed-by", "hetzner-catcher"] as const;
 export const REHEARSAL_NAME = "hetzner-catcher-rehearsal";
 export const PREFIX = "HETZNER_CATCHER_";
@@ -79,6 +80,7 @@ export interface TypeCap {
 export type Notify =
   | { channel: "telegram"; botToken: string; chatId: string }
   | { channel: "ntfy"; url: string; token?: string }
+  | { channel: "pushover"; appToken: string; userKey: string }
   | { channel: "email"; apiToken: string; accountId: string; from: string; to: string }
   | { channel: "none" };
 
@@ -269,6 +271,21 @@ function delivery(notify: Notify, transport: Transport): Deliver | undefined {
         return reply.status === 200 ? undefined : `HTTP ${reply.status}`;
       };
     }
+    case "pushover": {
+      const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+      return async (text) => {
+        // The first line is the title. Pushover refuses a message over 1024 characters or a title over 250.
+        const [title = "", ...rest] = text.split("\n");
+        const body = new URLSearchParams({
+          token: notify.appToken,
+          user: notify.userKey,
+          title: [...title].slice(0, 250).join(""),
+          message: [...(rest.join("\n").trim() || title)].slice(0, 1024).join(""),
+        });
+        const reply = await transport("POST", PUSHOVER, headers, body.toString());
+        return reply.status === 200 ? undefined : `HTTP ${reply.status}`;
+      };
+    }
     case "email": {
       const url = `${CLOUDFLARE}/accounts/${notify.accountId}/email/sending/send`;
       const headers = { ...JSON_BODY, Authorization: `Bearer ${notify.apiToken}` };
@@ -336,6 +353,8 @@ const SETTINGS = [
   "TELEGRAM_CHAT_ID",
   "NTFY_URL",
   "NTFY_TOKEN",
+  "PUSHOVER_TOKEN",
+  "PUSHOVER_USER",
   "EMAIL_API_TOKEN",
   "EMAIL_ACCOUNT_ID",
   "EMAIL_FROM",
@@ -356,7 +375,8 @@ const PRINTABLE = /^[\x21-\x7e]+$/;
 const HOSTNAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const SLUG = /^[a-z0-9-]+$/;
 const CAP = /^\d{1,6}(\.\d{1,4})?$/;
-const CHANNELS = ["telegram", "ntfy", "email", "none"] as const;
+const CHANNELS = ["telegram", "ntfy", "pushover", "email", "none"] as const;
+const PUSHOVER_KEY = /^[A-Za-z0-9]{30}$/;
 const NTFY_URL = /^https:\/\/[a-z0-9.-]+(:\d+)?\/[A-Za-z0-9_-]{1,64}$/;
 const ADDRESS = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 export const ADMIN_KEY_LENGTH = 24;
@@ -451,6 +471,13 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
       bad("NTFY_TOKEN", "has whitespace or control characters");
     }
     notify = { channel, url, token: values.NTFY_TOKEN };
+  } else if (channel === "pushover") {
+    const key = (value: string): boolean => PUSHOVER_KEY.test(value);
+    notify = {
+      channel,
+      appToken: required("PUSHOVER_TOKEN", key, "is not 30 letters and digits"),
+      userKey: required("PUSHOVER_USER", key, "is not 30 letters and digits"),
+    };
   } else if (channel === "email") {
     const address = (value: string): boolean => ADDRESS.test(value);
     notify = {
@@ -583,6 +610,7 @@ export function show(config: Config): Shown {
 const NOTIFY_TEXT: Record<Notify["channel"], string> = {
   telegram: "Telegram, bot token and chat id set",
   ntfy: "ntfy, topic address set",
+  pushover: "Pushover, application token and user key set",
   email: "e-mail through Cloudflare, token and addresses set",
   none: "none: this page is the only place to look",
 };

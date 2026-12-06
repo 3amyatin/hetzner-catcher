@@ -476,6 +476,18 @@ export function formPage(setup: Extract<Setup, { step: "form" }>, notice?: Answe
       field("Access token of your ntfy account", secret("ntfy_token", has("NTFY_TOKEN")), "Optional.") +
       (has("NTFY_TOKEN") ? tick("remove:ntfy_token", "yes", "Remove the stored access token", false) : "") +
       `</fieldset>` +
+      `<fieldset><legend>${radio("pushover", "Pushover")}</legend>` +
+      field(
+        "API token of your application",
+        secret("pushover_token", has("PUSHOVER_TOKEN")),
+        link(LINKS.pushoverApp, "Create an application"),
+      ) +
+      field(
+        "Your user key",
+        secret("pushover_user", has("PUSHOVER_USER")),
+        `${link(LINKS.pushoverUser, "Shown on your Pushover dashboard")}. Pushover is a one-time purchase per platform after a trial.`,
+      ) +
+      `</fieldset>` +
       `<fieldset><legend>${radio("email", "E-mail, sent by Cloudflare")}</legend>` +
       field(
         "Cloudflare API token with the permission Email Sending: Edit",

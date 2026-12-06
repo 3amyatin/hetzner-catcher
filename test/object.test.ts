@@ -96,6 +96,40 @@ suite("arming and polling", () => {
     expect(view.state.lastError).toBeUndefined();
   });
 
+  it("tells once per Arm about a wanted type in stock above its cap, and orders nothing", async () => {
+    await catcher().arm();
+    await alarm();
+    fake.types.set("cx43", serverType("cx43", "x86", "17.504", ["nbg1", "hel1"]));
+    let view = await alarm(3);
+    expect(view.state).toMatchObject({ phase: "armed", polls: 4, overCapTold: true });
+    expect(fake.orders()).toEqual([]);
+    expect(fake.messages).toHaveLength(2);
+    expect(fake.messages[1]).toBe(
+      "Hetzner catcher: in stock, but above your price cap\n" +
+        "cx43@nbg1: 17.50 EUR per month net, cap 16.00\n" +
+        "cx43@hel1: 17.50 EUR per month net, cap 16.00\n" +
+        "Nothing was ordered and the catcher keeps waiting. To take it, disarm, raise the cap under Set up " +
+        "and arm again. This message comes once per Arm.",
+    );
+    expect(lines(view)).toContain("in stock above the price cap; the owner was told");
+
+    // A new Arm may tell again.
+    await catcher().disarm();
+    await catcher().arm();
+    view = await alarm(2);
+    expect(fake.messages.filter((text) => text.includes("above your price cap"))).toHaveLength(2);
+  });
+
+  it("does not tell again after a failed delivery", async () => {
+    await catcher().arm();
+    await alarm();
+    fake.types.set("cx43", serverType("cx43", "x86", "17.50", ["nbg1"]));
+    fake.notifyStatus = 500;
+    const view = await alarm(2);
+    expect(lines(view)).toContain("in stock above the price cap; the owner could not be told");
+    expect(lines(view).filter((line) => line.startsWith("in stock above"))).toHaveLength(1);
+  });
+
   it("runs the start checks again when the settings change", async () => {
     await catcher().arm();
     await alarm(2);

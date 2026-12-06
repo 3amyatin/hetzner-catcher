@@ -5,7 +5,7 @@ The [README](../README.md) gets you started. This page has the details.
 ## What it guarantees
 
 - **One server, not two.** Every poll first looks for a server with the target name. A server carrying the label `managed-by=hetzner-catcher` is the catcher's own: it is reported as bought and nothing is ordered. A server with that name and without the label stops the catcher. This check needs no local state, so a lost answer, a crash or an alarm delivered twice cannot lead to a second order.
-- **Never above your cap.** The price is read from the API in every poll. A type above its cap is not ordered; when every wanted type is above its cap, the catcher stops and says so.
+- **Never above your cap.** The price is read from the API in every poll. A type above its cap is not ordered. The first time in an Arm that one is in stock above its cap, you get one message with its price and keep waiting; when every wanted type is above its cap, the catcher stops and says so.
 - **A purchase is never reported as "no order".** The purchase message is sent before the result is stored, and before stopping on any error the catcher looks for its own server once more.
 - **Out of stock is not an error.** `412 resource_unavailable` and `422 placement_error` move on to the next type and location in the same poll.
 - **One way to fail.** Network errors, `5xx`, `429`, `conflict` and `locked` are retried at the next poll. Any other refusal stops the catcher with one message. There are no fallbacks and no silent retries of an order.

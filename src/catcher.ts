@@ -739,6 +739,21 @@ export function pictureText(picture: Offer[]): string {
     .join(" ");
 }
 
+/** The message about wanted types in stock above their cap, or undefined when there is none. */
+export function overCapMessage(config: Config, picture: Offer[]): string | undefined {
+  const above = picture.filter((offer) => offer.orderable && !offer.within);
+  if (above.length === 0) return undefined;
+  return [
+    "Hetzner catcher: in stock, but above your price cap",
+    ...above.map(
+      (offer) =>
+        `${offer.type}@${offer.location}: ${money(offer.price)} ${config.currency} per month net, cap ${offer.cap}`,
+    ),
+    "Nothing was ordered and the catcher keeps waiting. To take it, disarm, raise the cap under Set up " +
+      "and arm again. This message comes once per Arm.",
+  ].join("\n");
+}
+
 async function imageId(api: Hetzner, config: Config, architecture: string): Promise<unknown> {
   const answer = await api.call("GET", "/images", { name: config.image, architecture, type: "system" });
   const image = field<Json[]>(answer, "images")[0];

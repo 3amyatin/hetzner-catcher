@@ -19,6 +19,7 @@ import {
   Notifier,
   newRehearsal,
   type Offer,
+  overCapMessage,
   PREFIX,
   pictureText,
   preflight,
@@ -54,6 +55,8 @@ export interface State {
   picture?: Offer[];
   pictureLogged?: string;
   pictureLoggedAt?: number;
+  /** The owner was told this Arm that a wanted type is in stock above its cap. */
+  overCapTold?: boolean;
   report?: { title: string; at: number; passed: boolean; lines: string[] };
 }
 
@@ -344,6 +347,7 @@ export class Catcher extends DurableObject<Env> {
       next.armedAt = runtime.now();
       next.reason = next.verified = next.lastPollAt = next.lastError = undefined;
       next.picture = next.pictureLogged = next.pictureLoggedAt = undefined;
+      next.overCapTold = undefined;
     });
     this.#log("arm requested");
     await this.ctx.storage.setAlarm(runtime.now());
@@ -469,6 +473,7 @@ export class Catcher extends DurableObject<Env> {
     });
     const now = runtime.now();
     let wait: number | undefined;
+    let overCap: string | undefined;
     this.#change((state) => {
       if (outcome.kind === "bought") {
         // A purchase counts whatever the operator did meanwhile.
@@ -495,11 +500,18 @@ export class Catcher extends DurableObject<Env> {
           state.pictureLogged = text;
           state.pictureLoggedAt = now;
         }
+        // Marked before it is sent: once per Arm, even when the delivery fails.
+        overCap = state.overCapTold ? undefined : overCapMessage(config, outcome.picture);
+        if (overCap) state.overCapTold = true;
       }
       // Never more than half of what Hetzner allows, however short the interval.
       wait = Math.max(config.interval, SECONDS_PER_REQUEST * deps.api.requests);
     });
     if (outcome.kind === "bought" && !outcome.follow) this.#settled();
+    if (overCap) {
+      const told = await deps.notifier.send(overCap);
+      this.#log(`in stock above the price cap; the owner ${told ? "was told" : "could not be told"}`);
+    }
     return wait;
   }
 

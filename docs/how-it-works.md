@@ -38,6 +38,7 @@ The setup has two steps. First the Hetzner API token: it is checked with one rea
 | How you are told             | yes      | Telegram, ntfy, Pushover, e-mail or not at all. See [Notifications](#notifications)                           |
 | A server that already exists | no       | Proves before every start that the token belongs to the project you have in mind                              |
 | Seconds between polls        | no       | 4 to 3600. Default 15                                                                                         |
+| Daily report                 | no       | On by default. See [Notifications](#notifications)                                                            |
 | Cloud-init user data         | no       | At most 32 KiB                                                                                                |
 
 The order contains the name, the type, the location, the image, the SSH keys, the user data and the label `managed-by=hetzner-catcher`; the server is started after creation and gets a Primary IPv4, which Hetzner bills on top of the price. Types are tried in the order given, each in every location in the order given.
@@ -68,6 +69,8 @@ Exactly one channel is used. There is no fallback from one to another: when the 
 - **Pushover.** Install the [Pushover](https://pushover.net) app, [create an application](https://pushover.net/apps/build) for its API token, and copy your user key from the dashboard. Both are 30 letters and digits. The first line of a message is its title, and the catcher shortens a title to 250 and a message to 1024 characters. Pushover is a one-time purchase per platform after a 30-day trial.
 - **E-mail.** It is sent by [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/), which is in beta. Your domain must use Cloudflare DNS and be onboarded in the dashboard under Email Service; the sender is an address on that domain. On the Workers Free plan Cloudflare delivers only to verified destination addresses of your account. The API token needs the permission "Email Sending: Edit". The first line of a message is the subject.
 - **None.** Nothing is sent. The status page is the only place where you see a purchase or a stop, so look at it.
+
+While armed, the catcher sends a daily report, first a day after the Arm: how long it has run, how many polls it made, what Hetzner offers now and whether the last poll failed. A report that cannot be delivered waits for the next day. It is on by default; untick it under **Set up** to switch it off.
 
 ## The buttons
 

@@ -95,6 +95,8 @@ export interface Config {
   sshKeys: string[];
   projectMarker?: string;
   interval: number;
+  /** A message once a day while armed, saying that the catcher still runs. */
+  dailyReport: boolean;
   userData?: string;
 }
 
@@ -367,6 +369,7 @@ const SETTINGS = [
   "SSH_KEYS",
   "PROJECT_MARKER",
   "INTERVAL",
+  "DAILY_REPORT",
   "USER_DATA",
 ] as const;
 type Setting = (typeof SETTINGS)[number];
@@ -551,6 +554,12 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
     }
   }
 
+  // On unless switched off.
+  const dailyReport = values.DAILY_REPORT !== "off";
+  if (values.DAILY_REPORT !== undefined && values.DAILY_REPORT !== "on" && values.DAILY_REPORT !== "off") {
+    bad("DAILY_REPORT", "is not on or off");
+  }
+
   const userData = values.USER_DATA;
   if (userData !== undefined && new TextEncoder().encode(userData).length > USER_DATA_LIMIT) {
     bad("USER_DATA", "is larger than 32 KiB");
@@ -569,6 +578,7 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
       sshKeys,
       projectMarker,
       interval,
+      dailyReport,
       userData,
     },
   };
@@ -585,6 +595,7 @@ export function describeConfig(config: Config): [string, string][] {
     ["SSH keys", config.sshKeys.join(", ")],
     ["Project marker", config.projectMarker ?? "none: project not verified"],
     ["Poll interval", `${config.interval} s`],
+    ["Daily report", config.dailyReport ? "on" : "off"],
     ["User data", config.userData === undefined ? "none" : `${new TextEncoder().encode(config.userData).length} bytes`],
     ["Notifications", NOTIFY_TEXT[config.notify.channel]],
     ["Hetzner API token", "set"],
@@ -751,6 +762,29 @@ export function overCapMessage(config: Config, picture: Offer[]): string | undef
     ),
     "Nothing was ordered and the catcher keeps waiting. To take it, disarm, raise the cap under Set up " +
       "and arm again. This message comes once per Arm.",
+  ].join("\n");
+}
+
+/** What the daily report needs to know about the run so far. */
+export interface Progress {
+  armedAt: number;
+  now: number;
+  polls: number;
+  lastError?: string;
+  picture?: Offer[];
+}
+
+/** The daily message while armed: still running, for how long, and what Hetzner offers now. */
+export function dailyReportMessage(progress: Progress): string {
+  const hours = Math.floor((progress.now - progress.armedAt) / 3_600_000);
+  const days = Math.floor(hours / 24);
+  const since = days > 0 ? `${days} d ${hours % 24} h` : `${hours} h`;
+  return [
+    "Hetzner catcher: daily report",
+    `Still armed, for ${since}, ${progress.polls} polls. Nothing was ordered yet.`,
+    `Now: ${progress.picture ? pictureText(progress.picture) : "no answer yet"}`,
+    progress.lastError ? `Last poll failed: ${progress.lastError}` : "The last poll went through.",
+    "Switch this message off under Set up.",
   ].join("\n");
 }
 

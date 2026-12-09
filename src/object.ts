@@ -7,6 +7,7 @@ import {
   type Config,
   DEFAULT_INTERVAL,
   type Deps,
+  dailyReportMessage,
   errorName,
   type Follow,
   fingerprint,
@@ -57,6 +58,8 @@ export interface State {
   pictureLoggedAt?: number;
   /** The owner was told this Arm that a wanted type is in stock above its cap. */
   overCapTold?: boolean;
+  /** When the last daily report was due; the first is due a day after the Arm. */
+  dailyReportAt?: number;
   report?: { title: string; at: number; passed: boolean; lines: string[] };
 }
 
@@ -104,6 +107,7 @@ export function running(state: State): boolean {
 const EVENTS_KEPT = 200;
 const EVENTS_SHOWN = 60;
 const PICTURE_EVERY = 3_600_000;
+const REPORT_EVERY = 86_400_000;
 const INVALID = "the configuration has errors; the status page lists them";
 const LOCKED = "Disarm first: the settings cannot change while the catcher is armed or an order is being followed.";
 const CHANGED = "hetzner-catcher: the settings were changed on the status page.";
@@ -348,6 +352,7 @@ export class Catcher extends DurableObject<Env> {
       next.reason = next.verified = next.lastPollAt = next.lastError = undefined;
       next.picture = next.pictureLogged = next.pictureLoggedAt = undefined;
       next.overCapTold = undefined;
+      next.dailyReportAt = next.armedAt;
     });
     this.#log("arm requested");
     await this.ctx.storage.setAlarm(runtime.now());
@@ -474,6 +479,7 @@ export class Catcher extends DurableObject<Env> {
     const now = runtime.now();
     let wait: number | undefined;
     let overCap: string | undefined;
+    let daily: string | undefined;
     this.#change((state) => {
       if (outcome.kind === "bought") {
         // A purchase counts whatever the operator did meanwhile.
@@ -504,6 +510,12 @@ export class Catcher extends DurableObject<Env> {
         overCap = state.overCapTold ? undefined : overCapMessage(config, outcome.picture);
         if (overCap) state.overCapTold = true;
       }
+      // Marked before it is sent, so a failed delivery waits for the next day.
+      const due = state.dailyReportAt ?? state.armedAt ?? now;
+      if (config.dailyReport && now - due >= REPORT_EVERY) {
+        state.dailyReportAt = now;
+        daily = dailyReportMessage({ ...state, armedAt: state.armedAt ?? due, now });
+      }
       // Never more than half of what Hetzner allows, however short the interval.
       wait = Math.max(config.interval, SECONDS_PER_REQUEST * deps.api.requests);
     });
@@ -511,6 +523,10 @@ export class Catcher extends DurableObject<Env> {
     if (overCap) {
       const told = await deps.notifier.send(overCap);
       this.#log(`in stock above the price cap; the owner ${told ? "was told" : "could not be told"}`);
+    }
+    if (daily) {
+      const told = await deps.notifier.send(daily);
+      this.#log(`daily report ${told ? "sent" : "could not be sent"}`);
     }
     return wait;
   }

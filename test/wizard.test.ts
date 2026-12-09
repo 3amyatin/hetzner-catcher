@@ -114,6 +114,7 @@ suite("a posted form", () => {
     key: ["deploy-key"],
     marker: ["marker"],
     interval: ["15"],
+    daily_report: ["on"],
     notify: ["telegram"],
     telegram_bot_token: ["bot-secret"],
     telegram_chat_id: ["42"],
@@ -132,7 +133,8 @@ suite("a posted form", () => {
     const record = toRecord({ ...form, hcloud_token: ["other"], currency: ["USD"] }, stored);
     expect(record[`${P}HCLOUD_TOKEN`]).toBe("hetzner-secret");
     expect(record[`${P}CURRENCY`]).toBe("EUR");
-    expect(toRecord({}, {})).toEqual({});
+    // A form without any field is one with every box unticked.
+    expect(toRecord({}, {})).toEqual({ [`${P}DAILY_REPORT`]: "off" });
   });
 
   it("orders by rank, with a rank that is no number last", () => {
@@ -143,6 +145,12 @@ suite("a posted form", () => {
     expect(record[`${P}TYPES`]).toBe("c=3,a=1,b=");
     expect(record[`${P}LOCATIONS`]).toBe("x");
     expect("errors" in loadConfig(record)).toBe(true);
+  });
+
+  it("stores the daily report only when it is switched off", () => {
+    expect(toRecord(form, stored)).not.toHaveProperty(`${P}DAILY_REPORT`);
+    const { daily_report: _, ...unticked } = form;
+    expect(toRecord(unticked, stored)[`${P}DAILY_REPORT`]).toBe("off");
   });
 
   it("stores every ticked SSH key", () => {
@@ -164,6 +172,7 @@ suite("a posted form", () => {
         "remove:ntfy_token": ["yes"],
         user_data: [""],
         email_api_token: [" typed "],
+        daily_report: ["on"],
       },
       before,
     );

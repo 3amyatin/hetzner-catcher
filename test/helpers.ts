@@ -32,6 +32,7 @@ export const CONFIG: Config = {
   sshKeys: ["deploy-key"],
   projectMarker: "marker",
   interval: 15,
+  dailyReport: true,
   userData: "#cloud-config\n",
 };
 

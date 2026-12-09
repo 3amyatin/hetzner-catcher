@@ -506,6 +506,12 @@ export function formPage(setup: Extract<Setup, { step: "form" }>, notice?: Answe
         "Seconds between polls",
         `<input type="number" name="interval" value="${esc(values.INTERVAL ?? "")}" min="4" max="3600" placeholder="15">`,
       ) +
+      tick(
+        "daily_report",
+        "on",
+        "A daily report while armed: still running, and what Hetzner offers now",
+        values.DAILY_REPORT !== "off",
+      ) +
       field(
         "Cloud-init user data for the new server",
         `<textarea name="user_data" spellcheck="false" placeholder="${has("USER_DATA") ? "set: leave empty to keep it" : ""}"></textarea>`,

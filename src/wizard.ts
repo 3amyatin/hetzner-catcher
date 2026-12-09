@@ -176,6 +176,8 @@ export function toRecord(form: Form, stored: Settings): Settings {
   put("SSH_KEYS", (form.key ?? []).join(","));
   put("PROJECT_MARKER", one(form, "marker"));
   put("INTERVAL", one(form, "interval"));
+  // An unticked box posts nothing, and nothing stored means on.
+  put("DAILY_REPORT", one(form, "daily_report") === "on" ? "" : "off");
   put("NOTIFY", one(form, "notify"));
   for (const setting of PLAIN) put(setting, one(form, setting.toLowerCase()));
   for (const setting of TYPED_SECRETS) {

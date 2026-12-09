@@ -120,6 +120,56 @@ suite("arming and polling", () => {
     expect(fake.messages.filter((text) => text.includes("above your price cap"))).toHaveLength(2);
   });
 
+  it("reports once a day while armed, and not at all when switched off", async () => {
+    await catcher().arm();
+    const armedAt = clock;
+    await alarm();
+    clock = armedAt + 86_399_000;
+    await alarm();
+    expect(fake.messages).toHaveLength(1);
+    clock = armedAt + 86_400_000 + 3_600_000;
+    let view = await alarm();
+    expect(fake.messages).toHaveLength(2);
+    expect(fake.messages[1]).toBe(
+      "Hetzner catcher: daily report\n" +
+        "Still armed, for 1 d 1 h, 3 polls. Nothing was ordered yet.\n" +
+        `Now: ${view.state.picture?.map((offer) => `${offer.type}@${offer.location}=no`).join(" ")}\n` +
+        "The last poll went through.\n" +
+        "Switch this message off under Set up.",
+    );
+    expect(lines(view)).toContain("daily report sent");
+    expect(view.state.dailyReportAt).toBe(clock);
+
+    // The next one is due a day after the last, and a failed poll is named.
+    clock += 3_600_000;
+    await alarm();
+    expect(fake.messages).toHaveLength(2);
+    clock += 86_400_000;
+    fake.failures = { "GET /server_types": [503, "service_error"] };
+    view = await alarm();
+    expect(fake.messages).toHaveLength(3);
+    expect(fake.messages[2]).toContain("Still armed, for 2 d 2 h, 5 polls.");
+    expect(fake.messages[2]).toContain("Last poll failed: 503 service_error");
+
+    // A failed delivery waits for the next day.
+    fake.failures = {};
+    fake.notifyStatus = 500;
+    clock += 86_400_000;
+    view = await alarm(2);
+    expect(lines(view)).toContain("daily report could not be sent");
+    expect(lines(view).filter((line) => line.startsWith("daily report"))).toHaveLength(3);
+
+    await catcher().disarm();
+    fake.notifyStatus = 200;
+    await settings({ HETZNER_CATCHER_DAILY_REPORT: "off" });
+    await catcher().arm();
+    const sent = fake.messages.length;
+    await alarm();
+    clock += 2 * 86_400_000;
+    view = await alarm();
+    expect(fake.messages.slice(sent).filter((text) => text.includes("daily report"))).toEqual([]);
+  });
+
   it("does not tell again after a failed delivery", async () => {
     await catcher().arm();
     await alarm();

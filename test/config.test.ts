@@ -178,11 +178,19 @@ suite("configuration", () => {
     ["INTERVAL", "3601"],
     ["INTERVAL", "fast"],
     ["INTERVAL", "15.5"],
+    ["DAILY_REPORT", "yes"],
   ];
   it.each(malformed)("refuses %s = %s and names only the setting", (name, value) => {
     const found = errors({ [`HETZNER_CATCHER_${name}`]: value });
     expect(found).toHaveLength(1);
     expect(found[0]).toContain(`HETZNER_CATCHER_${name} `);
+  });
+
+  it("sends the daily report unless it is switched off", () => {
+    expect(load({ HETZNER_CATCHER_DAILY_REPORT: undefined })).toMatchObject({ config: { dailyReport: true } });
+    expect(load({ HETZNER_CATCHER_DAILY_REPORT: "on" })).toMatchObject({ config: { dailyReport: true } });
+    expect(load({ HETZNER_CATCHER_DAILY_REPORT: "off" })).toMatchObject({ config: { dailyReport: false } });
+    expect(JSON.stringify(describeConfig({ ...CONFIG, dailyReport: false }))).toContain('["Daily report","off"]');
   });
 
   it("accepts the edges", () => {

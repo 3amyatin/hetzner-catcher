@@ -521,7 +521,7 @@ export function formPage(setup: Extract<Setup, { step: "form" }>, notice?: Answe
       field(
         "Hours between reminders about types in stock above their cap",
         `<input type="number" name="overcap_remind" value="${esc(values.OVERCAP_REMIND ?? "")}" min="0" max="168" placeholder="1">`,
-        "0 tells only when one appears.",
+        "0 tells each offer once per Arm.",
       ) +
       field(
         "Cloud-init user data for the new server",

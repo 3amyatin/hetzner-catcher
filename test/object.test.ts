@@ -136,7 +136,7 @@ suite("arming and polling", () => {
       "Hetzner catcher: in stock, but above your price cap\n" +
         "cx43@nbg1: 17.50 EUR per month net, cap 16.00\n" +
         "Nothing was ordered and the catcher keeps waiting. To take it, disarm, raise the cap under Set up " +
-        "and arm again. It is told again only when one appears anew.",
+        "and arm again. Each offer is told once per Arm.",
     );
     clock += 5 * 3_600_000;
     await alarm();
@@ -146,6 +146,37 @@ suite("arming and polling", () => {
     await alarm();
     expect(fake.messages).toHaveLength(3);
     expect(fake.messages[2]).toContain("cx43@fsn1");
+  });
+
+  it("tells about a flapping offer at most once per reminder period, and once per Arm with no reminders", async () => {
+    await catcher().arm();
+    await alarm();
+    const flap = async (times: number): Promise<void> => {
+      for (let count = 0; count < times; count += 1) {
+        fake.types.set("cx43", serverType("cx43", "x86", "17.50", ["nbg1"]));
+        await alarm();
+        fake.types.set("cx43", serverType("cx43", "x86", "17.50", []));
+        await alarm();
+      }
+    };
+    const count = (text: string): number => fake.messages.filter((message) => message.includes(text)).length;
+    await flap(5);
+    expect(count("above your price cap")).toBe(1);
+    expect(count("no longer in stock")).toBe(1);
+    clock += 3_600_000;
+    await flap(3);
+    expect(count("above your price cap")).toBe(2);
+    expect(count("no longer in stock")).toBe(2);
+
+    await catcher().disarm();
+    await settings({ HETZNER_CATCHER_OVERCAP_REMIND: "0" });
+    await catcher().arm();
+    await alarm();
+    await flap(2);
+    clock += 10 * 3_600_000;
+    await flap(2);
+    expect(count("above your price cap")).toBe(3);
+    expect(count("no longer in stock")).toBe(3);
   });
 
   it("tells when an offer that was in stock is gone, within the cap or above it", async () => {

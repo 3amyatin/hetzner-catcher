@@ -624,7 +624,7 @@ export function describeConfig(config: Config): [string, string][] {
     ["Daily report", config.dailyReport ? "on" : "off"],
     [
       "Reminder about types above their cap",
-      config.overCapRemind ? `every ${config.overCapRemind} h while in stock` : "off: told once when they appear",
+      config.overCapRemind ? `every ${config.overCapRemind} h while in stock` : "off: each offer told once per Arm",
     ],
     ["Server details in messages", config.serverDetails ? "on" : "off"],
     ["User data", config.userData === undefined ? "none" : `${new TextEncoder().encode(config.userData).length} bytes`],
@@ -809,7 +809,7 @@ export function overCapMessage(config: Config, picture: Offer[], reminder = fals
   if (above.length === 0) return undefined;
   const again = config.overCapRemind
     ? ` A reminder follows every ${config.overCapRemind} h while it lasts.`
-    : " It is told again only when one appears anew.";
+    : " Each offer is told once per Arm.";
   return [
     `Hetzner catcher: ${reminder ? "still " : ""}in stock, but above your price cap`,
     ...above.map((offer) => offerLine(config, offer, `cap ${offer.cap}`)),

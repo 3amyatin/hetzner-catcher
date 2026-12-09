@@ -206,7 +206,7 @@ suite("configuration", () => {
       config: { overCapRemind: 168, serverDetails: true },
     });
     const rows = JSON.stringify(describeConfig({ ...CONFIG, overCapRemind: 0, serverDetails: false }));
-    expect(rows).toContain('["Reminder about types above their cap","off: told once when they appear"]');
+    expect(rows).toContain('["Reminder about types above their cap","off: each offer told once per Arm"]');
     expect(rows).toContain('["Server details in messages","off"]');
     expect(JSON.stringify(describeConfig(CONFIG))).toContain("every 1 h while in stock");
   });

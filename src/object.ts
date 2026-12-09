@@ -57,10 +57,10 @@ export interface State {
   picture?: Offer[];
   pictureLogged?: string;
   pictureLoggedAt?: number;
-  /** When the owner was last told that a wanted type is in stock above its cap. */
-  overCapToldAt?: number;
   /** The offers that were orderable at the last poll, to see what appears and what is gone. */
   inStock?: Offer[];
+  /** Per `type@location`: when the owner was last told it is in stock above its cap, and that it is gone. */
+  told?: Record<string, { above?: number; gone?: number }>;
   /** When the last daily report was due; the first is due a day after the Arm. */
   dailyReportAt?: number;
   report?: { title: string; at: number; passed: boolean; lines: string[] };
@@ -355,7 +355,7 @@ export class Catcher extends DurableObject<Env> {
       next.armedAt = runtime.now();
       next.reason = next.verified = next.lastPollAt = next.lastError = undefined;
       next.picture = next.pictureLogged = next.pictureLoggedAt = undefined;
-      next.overCapToldAt = next.inStock = undefined;
+      next.inStock = next.told = undefined;
       next.dailyReportAt = next.armedAt;
     });
     this.#log("arm requested");
@@ -511,23 +511,28 @@ export class Catcher extends DurableObject<Env> {
           state.pictureLogged = text;
           state.pictureLoggedAt = now;
         }
+        // A type that flaps in and out of stock is told at most once per reminder period, and
+        // with no reminders once per Arm. Marked before it is sent: a failed delivery is not repeated.
         const key = (offer: Offer): string => `${offer.type}@${offer.location}`;
-        const before = state.inStock ?? [];
+        state.told ??= {};
+        const told = state.told;
+        const due = (at: number | undefined): boolean =>
+          at === undefined || (config.overCapRemind > 0 && now - at >= config.overCapRemind * HOUR);
         const orderable = outcome.picture.filter((offer) => offer.orderable);
-        const current = new Set(orderable.map(key));
-        const known = new Set(before.map(key));
-        const fresh = orderable.some((offer) => !offer.within && !known.has(key(offer)));
-        const remind =
-          config.overCapRemind > 0 &&
-          state.overCapToldAt !== undefined &&
-          now - state.overCapToldAt >= config.overCapRemind * HOUR;
-        // Marked before it is sent, so a failed delivery is not repeated at every poll.
-        if (fresh || remind) {
-          overCap = overCapMessage(config, outcome.picture, !fresh);
-          if (overCap) state.overCapToldAt = now;
+        const above = orderable.filter((offer) => !offer.within);
+        if (above.some((offer) => due(told[key(offer)]?.above))) {
+          const reminder = above.every((offer) => told[key(offer)]?.above !== undefined);
+          overCap = overCapMessage(config, outcome.picture, reminder);
+          for (const offer of above) told[key(offer)] = { ...told[key(offer)], above: now };
         }
-        const vanished = before.filter((offer) => !current.has(key(offer)));
-        if (vanished.length) gone = goneMessage(config, vanished);
+        const current = new Set(orderable.map(key));
+        const vanished = (state.inStock ?? []).filter((offer) => !current.has(key(offer)));
+        // Above the cap, only what the owner was told about is gone for them.
+        const news = vanished.filter(
+          (offer) => (offer.within || told[key(offer)]?.above !== undefined) && due(told[key(offer)]?.gone),
+        );
+        if (news.length) gone = goneMessage(config, news);
+        for (const offer of news) told[key(offer)] = { ...told[key(offer)], gone: now };
         state.inStock = orderable;
       }
       // Marked before it is sent, so a failed delivery waits for the next day.

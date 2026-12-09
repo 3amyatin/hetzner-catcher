@@ -74,8 +74,8 @@ Exactly one channel is used. There is no fallback from one to another: when the 
 
 While armed, the catcher tells you about stock it does not order:
 
-- **Above the cap.** A wanted type in stock above its cap is told at once, and again every few hours while it stays in stock (**Hours between reminders**, default 1; 0 tells only when an offer appears anew). An offer that appears in a new location is told at once. Nothing is ordered: to take it, disarm, raise the cap and arm again.
-- **Gone.** An offer that was in stock at the last poll and is not anymore is told once, within the cap or above it. Within the cap this means Hetzner refused the order as out of stock.
+- **Above the cap.** A wanted type in stock above its cap is told at once, and again every few hours while it stays in stock (**Hours between reminders**, default 1). An offer is told at most once per that period, even when it flaps in and out of stock; with 0 it is told once per Arm. An offer in a new location is told at once. Nothing is ordered: to take it, disarm, raise the cap and arm again.
+- **Gone.** An offer that was in stock at the last poll and is not anymore is told, within the cap or above it, at most once per reminder period. Within the cap this means Hetzner refused the order as out of stock.
 
 While armed, the catcher sends a daily report, first a day after the Arm: how long it has run, how many polls it made, what Hetzner offers now and whether the last poll failed. A report that cannot be delivered waits for the next day. It is on by default; untick it under **Set up** to switch it off.
 

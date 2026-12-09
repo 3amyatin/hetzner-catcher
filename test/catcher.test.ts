@@ -180,6 +180,14 @@ suite("the duplicate guard", () => {
     expect(h.cloud.orders()).toEqual([]);
     expect(end).toMatchObject({ status: "bought", result: { server_type: "cax31" } });
     expect(h.cloud.messages[0]).toContain("bought target");
+    expect(h.cloud.messages[0]).toContain("type cax31 (8 vCPU, 16 GB RAM, 160 GB disk, arm), location hel1");
+  });
+
+  it("names the type alone when the server details are switched off", async () => {
+    const h = harness(cloud(), { ...CONFIG, serverDetails: false });
+    h.cloud.addServer("target", h.cloud.types.get("cax31"), "hel1", OURS);
+    await run(h);
+    expect(h.cloud.messages[0]).toContain("type cax31, location hel1");
   });
 });
 

@@ -179,6 +179,10 @@ suite("configuration", () => {
     ["INTERVAL", "fast"],
     ["INTERVAL", "15.5"],
     ["DAILY_REPORT", "yes"],
+    ["SERVER_DETAILS", "yes"],
+    ["OVERCAP_REMIND", "169"],
+    ["OVERCAP_REMIND", "-1"],
+    ["OVERCAP_REMIND", "1.5"],
   ];
   it.each(malformed)("refuses %s = %s and names only the setting", (name, value) => {
     const found = errors({ [`HETZNER_CATCHER_${name}`]: value });
@@ -191,6 +195,20 @@ suite("configuration", () => {
     expect(load({ HETZNER_CATCHER_DAILY_REPORT: "on" })).toMatchObject({ config: { dailyReport: true } });
     expect(load({ HETZNER_CATCHER_DAILY_REPORT: "off" })).toMatchObject({ config: { dailyReport: false } });
     expect(JSON.stringify(describeConfig({ ...CONFIG, dailyReport: false }))).toContain('["Daily report","off"]');
+  });
+
+  it("reminds every hour and names the server details unless set otherwise", () => {
+    expect(load({})).toMatchObject({ config: { overCapRemind: 1, serverDetails: true } });
+    expect(load({ HETZNER_CATCHER_OVERCAP_REMIND: "0", HETZNER_CATCHER_SERVER_DETAILS: "off" })).toMatchObject({
+      config: { overCapRemind: 0, serverDetails: false },
+    });
+    expect(load({ HETZNER_CATCHER_OVERCAP_REMIND: "168", HETZNER_CATCHER_SERVER_DETAILS: "on" })).toMatchObject({
+      config: { overCapRemind: 168, serverDetails: true },
+    });
+    const rows = JSON.stringify(describeConfig({ ...CONFIG, overCapRemind: 0, serverDetails: false }));
+    expect(rows).toContain('["Reminder about types above their cap","off: told once when they appear"]');
+    expect(rows).toContain('["Server details in messages","off"]');
+    expect(JSON.stringify(describeConfig(CONFIG))).toContain("every 1 h while in stock");
   });
 
   it("accepts the edges", () => {

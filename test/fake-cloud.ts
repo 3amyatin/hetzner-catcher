@@ -14,6 +14,9 @@ export function serverType(
   return {
     name,
     architecture,
+    cores: 8,
+    memory: 16,
+    disk: 160,
     deprecation,
     locations: locations.map((place) => ({ name: place, available: orderable.includes(place), deprecation: null })),
     prices: locations.map((place) => ({ location: place, price_monthly: { net: price } })),

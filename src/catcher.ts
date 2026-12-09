@@ -18,6 +18,8 @@ export const REQUESTS_PER_POLL = 2;
 export const MIN_INTERVAL = SECONDS_PER_REQUEST * REQUESTS_PER_POLL;
 export const MAX_INTERVAL = 3600;
 export const DEFAULT_INTERVAL = 15;
+export const DEFAULT_OVERCAP_REMIND = 1;
+export const MAX_OVERCAP_REMIND = 168;
 export const USER_DATA_LIMIT = 32 * 1024;
 export const ACTION_TIMEOUT = 300;
 export const ACTION_STEP = 5;
@@ -97,6 +99,10 @@ export interface Config {
   interval: number;
   /** A message once a day while armed, saying that the catcher still runs. */
   dailyReport: boolean;
+  /** Hours between reminders about wanted types in stock above their cap; 0 tells only when they appear. */
+  overCapRemind: number;
+  /** Name the cores, memory and disk of a type wherever a message names the type. */
+  serverDetails: boolean;
   userData?: string;
 }
 
@@ -107,6 +113,8 @@ export interface Offer {
   price: string;
   cap: string;
   within: boolean;
+  /** Cores, memory, disk and architecture, when the API describes them. */
+  specs?: string;
 }
 
 interface Candidate {
@@ -370,6 +378,8 @@ const SETTINGS = [
   "PROJECT_MARKER",
   "INTERVAL",
   "DAILY_REPORT",
+  "OVERCAP_REMIND",
+  "SERVER_DETAILS",
   "USER_DATA",
 ] as const;
 type Setting = (typeof SETTINGS)[number];
@@ -560,6 +570,20 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
     bad("DAILY_REPORT", "is not on or off");
   }
 
+  let overCapRemind = DEFAULT_OVERCAP_REMIND;
+  if (values.OVERCAP_REMIND !== undefined) {
+    overCapRemind = /^\d{1,3}$/.test(values.OVERCAP_REMIND) ? Number(values.OVERCAP_REMIND) : Number.NaN;
+    if (!(overCapRemind >= 0 && overCapRemind <= MAX_OVERCAP_REMIND)) {
+      bad("OVERCAP_REMIND", `is not a whole number of hours from 0 to ${MAX_OVERCAP_REMIND}`);
+    }
+  }
+
+  // On unless switched off.
+  const serverDetails = values.SERVER_DETAILS !== "off";
+  if (values.SERVER_DETAILS !== undefined && values.SERVER_DETAILS !== "on" && values.SERVER_DETAILS !== "off") {
+    bad("SERVER_DETAILS", "is not on or off");
+  }
+
   const userData = values.USER_DATA;
   if (userData !== undefined && new TextEncoder().encode(userData).length > USER_DATA_LIMIT) {
     bad("USER_DATA", "is larger than 32 KiB");
@@ -579,6 +603,8 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
       projectMarker,
       interval,
       dailyReport,
+      overCapRemind,
+      serverDetails,
       userData,
     },
   };
@@ -596,6 +622,11 @@ export function describeConfig(config: Config): [string, string][] {
     ["Project marker", config.projectMarker ?? "none: project not verified"],
     ["Poll interval", `${config.interval} s`],
     ["Daily report", config.dailyReport ? "on" : "off"],
+    [
+      "Reminder about types above their cap",
+      config.overCapRemind ? `every ${config.overCapRemind} h while in stock` : "off: told once when they appear",
+    ],
+    ["Server details in messages", config.serverDetails ? "on" : "off"],
     ["User data", config.userData === undefined ? "none" : `${new TextEncoder().encode(config.userData).length} bytes`],
     ["Notifications", NOTIFY_TEXT[config.notify.channel]],
     ["Hetzner API token", "set"],
@@ -715,6 +746,7 @@ function scan(types: Json[], config: Config): { candidates: Candidate[]; picture
   const picture: Offer[] = [];
   types.forEach((serverType, index) => {
     const { name, cap } = config.types[index] as TypeCap;
+    const details = size(serverType) || undefined;
     for (const offer of offers(serverType, config.locations)) {
       const within = compareDecimal(offer.price, cap) <= 0;
       picture.push({
@@ -724,6 +756,7 @@ function scan(types: Json[], config: Config): { candidates: Candidate[]; picture
         price: offer.price,
         cap,
         within,
+        specs: details,
       });
       if (offer.orderable && within) {
         candidates.push({
@@ -750,18 +783,46 @@ export function pictureText(picture: Offer[]): string {
     .join(" ");
 }
 
+/** Cores, memory, disk and architecture of a server type, as far as the API describes them. */
+export function size(serverType: unknown): string {
+  const part = (key: string, unit: string): string => {
+    const value = optional(serverType, key);
+    return value === undefined ? "" : `${value}${unit}`;
+  };
+  const parts = [part("cores", " vCPU"), part("memory", " GB RAM"), part("disk", " GB disk"), part("architecture", "")];
+  return parts.filter(Boolean).join(", ");
+}
+
+/** A type as a message names it: with its details when the setting asks for them. */
+export function typeLabel(config: Config, type: unknown, details: string | undefined): string {
+  return config.serverDetails && details ? `${type} (${details})` : String(type);
+}
+
+function offerLine(config: Config, offer: Offer, rest: string): string {
+  const price = `${money(offer.price)} ${config.currency} per month net`;
+  return `${typeLabel(config, offer.type, offer.specs)}@${offer.location}: ${price}, ${rest}`;
+}
+
 /** The message about wanted types in stock above their cap, or undefined when there is none. */
-export function overCapMessage(config: Config, picture: Offer[]): string | undefined {
+export function overCapMessage(config: Config, picture: Offer[], reminder = false): string | undefined {
   const above = picture.filter((offer) => offer.orderable && !offer.within);
   if (above.length === 0) return undefined;
+  const again = config.overCapRemind
+    ? ` A reminder follows every ${config.overCapRemind} h while it lasts.`
+    : " It is told again only when one appears anew.";
   return [
-    "Hetzner catcher: in stock, but above your price cap",
-    ...above.map(
-      (offer) =>
-        `${offer.type}@${offer.location}: ${money(offer.price)} ${config.currency} per month net, cap ${offer.cap}`,
-    ),
-    "Nothing was ordered and the catcher keeps waiting. To take it, disarm, raise the cap under Set up " +
-      "and arm again. This message comes once per Arm.",
+    `Hetzner catcher: ${reminder ? "still " : ""}in stock, but above your price cap`,
+    ...above.map((offer) => offerLine(config, offer, `cap ${offer.cap}`)),
+    `Nothing was ordered and the catcher keeps waiting. To take it, disarm, raise the cap under Set up and arm again.${again}`,
+  ].join("\n");
+}
+
+/** The message about offers that were in stock at the last poll and are gone now. */
+export function goneMessage(config: Config, gone: Offer[]): string {
+  return [
+    "Hetzner catcher: no longer in stock",
+    ...gone.map((offer) => offerLine(config, offer, offer.within ? "within your cap" : `above your cap ${offer.cap}`)),
+    "The catcher keeps waiting.",
   ].join("\n");
 }
 
@@ -775,14 +836,21 @@ export interface Progress {
 }
 
 /** The daily message while armed: still running, for how long, and what Hetzner offers now. */
-export function dailyReportMessage(progress: Progress): string {
+export function dailyReportMessage(config: Config, progress: Progress): string {
   const hours = Math.floor((progress.now - progress.armedAt) / 3_600_000);
   const days = Math.floor(hours / 24);
   const since = days > 0 ? `${days} d ${hours % 24} h` : `${hours} h`;
+  const described = new Map<string, string>();
+  for (const offer of progress.picture ?? []) if (offer.specs) described.set(offer.type, offer.specs);
+  const types =
+    config.serverDetails && described.size
+      ? [`Types: ${[...described].map(([type, details]) => `${type}: ${details}`).join("; ")}`]
+      : [];
   return [
     "Hetzner catcher: daily report",
     `Still armed, for ${since}, ${progress.polls} polls. Nothing was ordered yet.`,
     `Now: ${progress.picture ? pictureText(progress.picture) : "no answer yet"}`,
+    ...types,
     progress.lastError ? `Last poll failed: ${progress.lastError}` : "The last poll went through.",
     "Switch this message off under Set up.",
   ].join("\n");
@@ -960,7 +1028,8 @@ async function complete(deps: Deps, config: Config, bought: Order, record: Recor
   deps.log(`bought ${result.server_type}@${result.location} id=${result.server_id}`);
   const told = await deps.notifier.send(
     `Hetzner catcher: bought ${config.name}\n` +
-      `type ${result.server_type}, location ${result.location}, id ${result.server_id}\n` +
+      `type ${typeLabel(config, result.server_type, size(optional(bought.server, "server_type")))}, ` +
+      `location ${result.location}, id ${result.server_id}\n` +
       `IPv4 ${result.ipv4}, IPv6 ${result.ipv6}\n` +
       `${result.price_monthly_net} ${config.currency} per month net, plus Primary IPv4\n` +
       closing,

@@ -96,28 +96,79 @@ suite("arming and polling", () => {
     expect(view.state.lastError).toBeUndefined();
   });
 
-  it("tells once per Arm about a wanted type in stock above its cap, and orders nothing", async () => {
+  it("tells about a wanted type in stock above its cap, reminds every hour, and orders nothing", async () => {
     await catcher().arm();
     await alarm();
     fake.types.set("cx43", serverType("cx43", "x86", "17.504", ["nbg1", "hel1"]));
     let view = await alarm(3);
-    expect(view.state).toMatchObject({ phase: "armed", polls: 4, overCapTold: true });
+    expect(view.state).toMatchObject({ phase: "armed", polls: 4 });
     expect(fake.orders()).toEqual([]);
     expect(fake.messages).toHaveLength(2);
     expect(fake.messages[1]).toBe(
       "Hetzner catcher: in stock, but above your price cap\n" +
-        "cx43@nbg1: 17.50 EUR per month net, cap 16.00\n" +
-        "cx43@hel1: 17.50 EUR per month net, cap 16.00\n" +
+        "cx43 (8 vCPU, 16 GB RAM, 160 GB disk, x86)@nbg1: 17.50 EUR per month net, cap 16.00\n" +
+        "cx43 (8 vCPU, 16 GB RAM, 160 GB disk, x86)@hel1: 17.50 EUR per month net, cap 16.00\n" +
         "Nothing was ordered and the catcher keeps waiting. To take it, disarm, raise the cap under Set up " +
-        "and arm again. This message comes once per Arm.",
+        "and arm again. A reminder follows every 1 h while it lasts.",
     );
     expect(lines(view)).toContain("in stock above the price cap; the owner was told");
 
-    // A new Arm may tell again.
+    // An hour later it is still there: a reminder.
+    clock += 3_600_000;
+    view = await alarm();
+    expect(fake.messages).toHaveLength(3);
+    expect(fake.messages[2]).toMatch(/^Hetzner catcher: still in stock, but above your price cap\n/);
+
+    // A new Arm tells again at once.
     await catcher().disarm();
     await catcher().arm();
     view = await alarm(2);
-    expect(fake.messages.filter((text) => text.includes("above your price cap"))).toHaveLength(2);
+    expect(fake.messages.filter((text) => text.includes("in stock, but above"))).toHaveLength(3);
+  });
+
+  it("tells at once when an offer above the cap appears anew, and never reminds when set to 0", async () => {
+    await settings({ HETZNER_CATCHER_OVERCAP_REMIND: "0", HETZNER_CATCHER_SERVER_DETAILS: "off" });
+    await catcher().arm();
+    await alarm();
+    fake.types.set("cx43", serverType("cx43", "x86", "17.50", ["nbg1"]));
+    await alarm();
+    expect(fake.messages[1]).toBe(
+      "Hetzner catcher: in stock, but above your price cap\n" +
+        "cx43@nbg1: 17.50 EUR per month net, cap 16.00\n" +
+        "Nothing was ordered and the catcher keeps waiting. To take it, disarm, raise the cap under Set up " +
+        "and arm again. It is told again only when one appears anew.",
+    );
+    clock += 5 * 3_600_000;
+    await alarm();
+    expect(fake.messages).toHaveLength(2);
+    // Another location appears: told at once.
+    fake.types.set("cx43", serverType("cx43", "x86", "17.50", ["nbg1", "fsn1"]));
+    await alarm();
+    expect(fake.messages).toHaveLength(3);
+    expect(fake.messages[2]).toContain("cx43@fsn1");
+  });
+
+  it("tells when an offer that was in stock is gone, within the cap or above it", async () => {
+    await catcher().arm();
+    await alarm();
+    fake.types.set("cx43", serverType("cx43", "x86", "17.50", ["nbg1"]));
+    fake.types.set("cax31", serverType("cax31", "arm", "20.99", ["hel1"]));
+    // cax31 within its cap is ordered at once, unless Hetzner refuses it as out of stock.
+    fake.refusals["cax31@hel1"] = [412, "resource_unavailable"];
+    await alarm();
+    const told = fake.messages.length;
+    fake.types.set("cx43", serverType("cx43", "x86", "17.50", []));
+    fake.types.set("cax31", serverType("cax31", "arm", "20.99", []));
+    const view = await alarm();
+    expect(fake.messages.slice(told)).toEqual([
+      "Hetzner catcher: no longer in stock\n" +
+        "cx43 (8 vCPU, 16 GB RAM, 160 GB disk, x86)@nbg1: 17.50 EUR per month net, above your cap 16.00\n" +
+        "cax31 (8 vCPU, 16 GB RAM, 160 GB disk, arm)@hel1: 20.99 EUR per month net, within your cap\n" +
+        "The catcher keeps waiting.",
+    ]);
+    expect(lines(view)).toContain("no longer in stock; the owner was told");
+    await alarm();
+    expect(fake.messages).toHaveLength(told + 1);
   });
 
   it("reports once a day while armed, and not at all when switched off", async () => {
@@ -134,6 +185,7 @@ suite("arming and polling", () => {
       "Hetzner catcher: daily report\n" +
         "Still armed, for 1 d 1 h, 3 polls. Nothing was ordered yet.\n" +
         `Now: ${view.state.picture?.map((offer) => `${offer.type}@${offer.location}=no`).join(" ")}\n` +
+        "Types: cx43: 8 vCPU, 16 GB RAM, 160 GB disk, x86; cax31: 8 vCPU, 16 GB RAM, 160 GB disk, arm\n" +
         "The last poll went through.\n" +
         "Switch this message off under Set up.",
     );

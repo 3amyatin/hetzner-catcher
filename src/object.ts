@@ -12,6 +12,7 @@ import {
   type Follow,
   fingerprint,
   followAction,
+  goneMessage,
   Hetzner,
   httpSend,
   type Job,
@@ -56,8 +57,10 @@ export interface State {
   picture?: Offer[];
   pictureLogged?: string;
   pictureLoggedAt?: number;
-  /** The owner was told this Arm that a wanted type is in stock above its cap. */
-  overCapTold?: boolean;
+  /** When the owner was last told that a wanted type is in stock above its cap. */
+  overCapToldAt?: number;
+  /** The offers that were orderable at the last poll, to see what appears and what is gone. */
+  inStock?: Offer[];
   /** When the last daily report was due; the first is due a day after the Arm. */
   dailyReportAt?: number;
   report?: { title: string; at: number; passed: boolean; lines: string[] };
@@ -107,7 +110,8 @@ export function running(state: State): boolean {
 const EVENTS_KEPT = 200;
 const EVENTS_SHOWN = 60;
 const PICTURE_EVERY = 3_600_000;
-const REPORT_EVERY = 86_400_000;
+const HOUR = 3_600_000;
+const REPORT_EVERY = 24 * HOUR;
 const INVALID = "the configuration has errors; the status page lists them";
 const LOCKED = "Disarm first: the settings cannot change while the catcher is armed or an order is being followed.";
 const CHANGED = "hetzner-catcher: the settings were changed on the status page.";
@@ -351,7 +355,7 @@ export class Catcher extends DurableObject<Env> {
       next.armedAt = runtime.now();
       next.reason = next.verified = next.lastPollAt = next.lastError = undefined;
       next.picture = next.pictureLogged = next.pictureLoggedAt = undefined;
-      next.overCapTold = undefined;
+      next.overCapToldAt = next.inStock = undefined;
       next.dailyReportAt = next.armedAt;
     });
     this.#log("arm requested");
@@ -479,6 +483,7 @@ export class Catcher extends DurableObject<Env> {
     const now = runtime.now();
     let wait: number | undefined;
     let overCap: string | undefined;
+    let gone: string | undefined;
     let daily: string | undefined;
     this.#change((state) => {
       if (outcome.kind === "bought") {
@@ -506,15 +511,30 @@ export class Catcher extends DurableObject<Env> {
           state.pictureLogged = text;
           state.pictureLoggedAt = now;
         }
-        // Marked before it is sent: once per Arm, even when the delivery fails.
-        overCap = state.overCapTold ? undefined : overCapMessage(config, outcome.picture);
-        if (overCap) state.overCapTold = true;
+        const key = (offer: Offer): string => `${offer.type}@${offer.location}`;
+        const before = state.inStock ?? [];
+        const orderable = outcome.picture.filter((offer) => offer.orderable);
+        const current = new Set(orderable.map(key));
+        const known = new Set(before.map(key));
+        const fresh = orderable.some((offer) => !offer.within && !known.has(key(offer)));
+        const remind =
+          config.overCapRemind > 0 &&
+          state.overCapToldAt !== undefined &&
+          now - state.overCapToldAt >= config.overCapRemind * HOUR;
+        // Marked before it is sent, so a failed delivery is not repeated at every poll.
+        if (fresh || remind) {
+          overCap = overCapMessage(config, outcome.picture, !fresh);
+          if (overCap) state.overCapToldAt = now;
+        }
+        const vanished = before.filter((offer) => !current.has(key(offer)));
+        if (vanished.length) gone = goneMessage(config, vanished);
+        state.inStock = orderable;
       }
       // Marked before it is sent, so a failed delivery waits for the next day.
       const due = state.dailyReportAt ?? state.armedAt ?? now;
       if (config.dailyReport && now - due >= REPORT_EVERY) {
         state.dailyReportAt = now;
-        daily = dailyReportMessage({ ...state, armedAt: state.armedAt ?? due, now });
+        daily = dailyReportMessage(config, { ...state, armedAt: state.armedAt ?? due, now });
       }
       // Never more than half of what Hetzner allows, however short the interval.
       wait = Math.max(config.interval, SECONDS_PER_REQUEST * deps.api.requests);
@@ -523,6 +543,10 @@ export class Catcher extends DurableObject<Env> {
     if (overCap) {
       const told = await deps.notifier.send(overCap);
       this.#log(`in stock above the price cap; the owner ${told ? "was told" : "could not be told"}`);
+    }
+    if (gone) {
+      const told = await deps.notifier.send(gone);
+      this.#log(`no longer in stock; the owner ${told ? "was told" : "could not be told"}`);
     }
     if (daily) {
       const told = await deps.notifier.send(daily);

@@ -4,7 +4,17 @@
  * `loadConfig` alone says whether the stored settings are usable.
  */
 
-import { compareDecimal, type Hetzner, type Json, listAll, money, PREFIX, TELEGRAM, type Transport } from "./catcher";
+import {
+  compareDecimal,
+  type Hetzner,
+  type Json,
+  listAll,
+  money,
+  PREFIX,
+  size,
+  TELEGRAM,
+  type Transport,
+} from "./catcher";
 
 /** The stored settings: `HETZNER_CATCHER_*` names with text values, as `loadConfig` reads them. */
 export type Settings = Record<string, string>;
@@ -80,15 +90,9 @@ export function kinds(all: Json[]): Kind[] {
       const net = String((offer.price_monthly as Json | undefined)?.net ?? "0");
       if (/^\d+(\.\d+)?$/.test(net) && compareDecimal(net, price) > 0) price = net;
     }
-    const size = [
-      entry.cores === undefined ? "" : `${entry.cores} vCPU`,
-      entry.memory === undefined ? "" : `${entry.memory} GB RAM`,
-      entry.disk === undefined ? "" : `${entry.disk} GB disk`,
-      String(entry.architecture ?? ""),
-    ];
     found.push({
       name: String(entry.name),
-      size: size.filter(Boolean).join(", "),
+      size: size(entry),
       price,
       locations: names(carried),
       inStock: carried.some((place) => place.available === true),
@@ -178,6 +182,8 @@ export function toRecord(form: Form, stored: Settings): Settings {
   put("INTERVAL", one(form, "interval"));
   // An unticked box posts nothing, and nothing stored means on.
   put("DAILY_REPORT", one(form, "daily_report") === "on" ? "" : "off");
+  put("SERVER_DETAILS", one(form, "server_details") === "on" ? "" : "off");
+  put("OVERCAP_REMIND", one(form, "overcap_remind"));
   put("NOTIFY", one(form, "notify"));
   for (const setting of PLAIN) put(setting, one(form, setting.toLowerCase()));
   for (const setting of TYPED_SECRETS) {

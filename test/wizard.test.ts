@@ -26,7 +26,7 @@ suite("what the form offers", () => {
     expect(found.map((kind) => kind.name)).toEqual(["bare", "odd", "cx23", "cax31"]);
     expect(found[2]).toEqual({
       name: "cx23",
-      size: "x86",
+      size: "8 vCPU, 16 GB RAM, 160 GB disk, x86",
       price: "4.4900",
       locations: ["nbg1", "fsn1", "hel1"],
       inStock: true,
@@ -115,6 +115,7 @@ suite("a posted form", () => {
     marker: ["marker"],
     interval: ["15"],
     daily_report: ["on"],
+    server_details: ["on"],
     notify: ["telegram"],
     telegram_bot_token: ["bot-secret"],
     telegram_chat_id: ["42"],
@@ -134,7 +135,7 @@ suite("a posted form", () => {
     expect(record[`${P}HCLOUD_TOKEN`]).toBe("hetzner-secret");
     expect(record[`${P}CURRENCY`]).toBe("EUR");
     // A form without any field is one with every box unticked.
-    expect(toRecord({}, {})).toEqual({ [`${P}DAILY_REPORT`]: "off" });
+    expect(toRecord({}, {})).toEqual({ [`${P}DAILY_REPORT`]: "off", [`${P}SERVER_DETAILS`]: "off" });
   });
 
   it("orders by rank, with a rank that is no number last", () => {
@@ -173,6 +174,7 @@ suite("a posted form", () => {
         user_data: [""],
         email_api_token: [" typed "],
         daily_report: ["on"],
+        server_details: ["on"],
       },
       before,
     );

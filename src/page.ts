@@ -519,7 +519,8 @@ export function formPage(setup: Extract<Setup, { step: "form" }>, notice?: Answe
       field(
         "Time of the daily report",
         `<input type="time" name="report_time" value="${esc(values.REPORT_TIME ?? "")}" placeholder="08:00">` +
-          select("time_zone", zones(), values.TIME_ZONE ?? zone, "UTC"),
+          // Proposed only before the first save: afterwards no stored zone means UTC, chosen as the empty option.
+          select("time_zone", zones(), values.TIME_ZONE ?? (values.NAME === undefined ? zone : undefined), "UTC"),
         "Empty is 08:00. The time zone is proposed from where your browser is.",
       ) +
       tick(

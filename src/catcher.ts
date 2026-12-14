@@ -881,8 +881,11 @@ export function lastOccurrence(now: number, time: string, zone: string): number 
   const today = new Date(now + zoneOffset(now, zone));
   const on = (back: number): number => {
     const wall = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - back, hour, minute);
-    // Twice, so that the offset is the one in force at the result, across a change of daylight saving time.
-    return wall - zoneOffset(wall - zoneOffset(wall, zone), zone);
+    // The offsets half a day before and after cover any change of daylight saving time that day.
+    const candidates = [wall - zoneOffset(wall - 12 * 3_600_000, zone), wall - zoneOffset(wall + 12 * 3_600_000, zone)];
+    const valid = candidates.filter((at) => at + zoneOffset(at, zone) === wall);
+    // A time that occurs twice counts at its first occurrence; one skipped by the clock change, right after the gap.
+    return valid.length ? Math.min(...valid) : Math.max(...candidates);
   };
   const latest = on(0);
   return latest <= now ? latest : on(1);

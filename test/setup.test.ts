@@ -155,11 +155,15 @@ suite("the setup, from nothing to a passing preflight", () => {
   });
 
   it("proposes the time zone of the browser until one is stored", async () => {
-    await seed({});
+    await seed({ HETZNER_CATCHER_NAME: undefined });
     const proposed = await (await call("/setup", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
     expect(proposed).toContain("<option selected>Europe/Berlin</option>");
     expect(proposed).toContain('name="report_time" value=""');
     expect(await page("/setup")).not.toContain("<option selected>Europe/Berlin</option>");
+    // After a save without a zone, UTC stays chosen whatever the browser's place.
+    await seed({ HETZNER_CATCHER_NAME: "target" });
+    const saved = await (await call("/setup", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
+    expect(saved).not.toContain("<option selected>Europe/Berlin</option>");
     await seed({ HETZNER_CATCHER_TIME_ZONE: "Asia/Tokyo", HETZNER_CATCHER_REPORT_TIME: "07:30" });
     const stored = await (await call("/setup", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
     expect(stored).toContain("<option selected>Asia/Tokyo</option>");

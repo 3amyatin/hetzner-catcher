@@ -237,6 +237,12 @@ suite("configuration", () => {
     expect(new Date(lastOccurrence(Date.UTC(2026, 0, 1), "00:00", "UTC")).toISOString()).toBe(
       "2026-01-01T00:00:00.000Z",
     );
+    // 02:30 does not exist in New York on 8 March 2026: the report goes right after the gap, at 03:30.
+    const york = (now: number, time: string): string =>
+      new Date(lastOccurrence(now, time, "America/New_York")).toISOString();
+    expect(york(Date.UTC(2026, 2, 8, 12), "02:30")).toBe("2026-03-08T07:30:00.000Z");
+    // 01:30 occurs twice on 1 November 2026: the first one counts.
+    expect(york(Date.UTC(2026, 10, 1, 12), "01:30")).toBe("2026-11-01T05:30:00.000Z");
   });
 
   it("accepts the edges", () => {

@@ -39,6 +39,7 @@ The setup has two steps. First the Hetzner API token: it is checked with one rea
 | A server that already exists | no       | Proves before every start that the token belongs to the project you have in mind                              |
 | Seconds between polls        | no       | 4 to 3600. Default 15                                                                                         |
 | Daily report                 | no       | On by default. See [Notifications](#notifications)                                                            |
+| Time of the daily report     | no       | A time of day and a time zone. Default 08:00; the zone is proposed from where your browser is, else UTC       |
 | Server details in messages   | no       | On by default: a type is named with its cores, memory, disk and architecture                                  |
 | Hours between reminders      | no       | 0 to 168. Default 1. See [Notifications](#notifications)                                                      |
 | Cloud-init user data         | no       | At most 32 KiB                                                                                                |
@@ -77,7 +78,7 @@ While armed, the catcher tells you about stock it does not order:
 - **Above the cap.** A wanted type in stock above its cap is told at once, and again every few hours while it stays in stock (**Hours between reminders**, default 1). An offer is told at most once per that period, even when it flaps in and out of stock; with 0 it is told once per Arm. An offer in a new location is told at once. Nothing is ordered: to take it, disarm, raise the cap and arm again.
 - **Gone.** An offer that was in stock at the last poll and is not anymore is told, within the cap or above it, at most once per reminder period. Within the cap this means Hetzner refused the order as out of stock.
 
-While armed, the catcher sends a daily report, first a day after the Arm: how long it has run, how many polls it made, what Hetzner offers now and whether the last poll failed. A report that cannot be delivered waits for the next day. It is on by default; untick it under **Set up** to switch it off.
+While armed, the catcher sends a daily report at the time of day you set, 08:00 by default, in the time zone you chose; the first one goes at the first such time after the Arm. It says how long the catcher has run, how many polls it made, what Hetzner offers now and whether the last poll failed. A report that cannot be delivered waits for the next day. The setup proposes the time zone Cloudflare reports for your browser, because the pages run no scripts that could read it from the browser itself. It is on by default; untick it under **Set up** to switch it off.
 
 ## The buttons
 

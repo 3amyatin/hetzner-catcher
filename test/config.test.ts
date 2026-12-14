@@ -4,6 +4,7 @@ import {
   compareDecimal,
   describeConfig,
   fingerprint,
+  lastOccurrence,
   leftovers,
   loadConfig,
   money,
@@ -179,6 +180,9 @@ suite("configuration", () => {
     ["INTERVAL", "fast"],
     ["INTERVAL", "15.5"],
     ["DAILY_REPORT", "yes"],
+    ["REPORT_TIME", "8:00"],
+    ["REPORT_TIME", "24:00"],
+    ["TIME_ZONE", "Mars/Olympus"],
     ["SERVER_DETAILS", "yes"],
     ["OVERCAP_REMIND", "169"],
     ["OVERCAP_REMIND", "-1"],
@@ -209,6 +213,30 @@ suite("configuration", () => {
     expect(rows).toContain('["Reminder about types above their cap","off: each offer told once per Arm"]');
     expect(rows).toContain('["Server details in messages","off"]');
     expect(JSON.stringify(describeConfig(CONFIG))).toContain("every 1 h while in stock");
+  });
+
+  it("sends the daily report at 08:00 UTC unless told another time and zone", () => {
+    expect(load({})).toMatchObject({ config: { reportTime: "08:00", timeZone: "UTC" } });
+    expect(load({ HETZNER_CATCHER_REPORT_TIME: "23:59", HETZNER_CATCHER_TIME_ZONE: "Europe/Berlin" })).toMatchObject({
+      config: { reportTime: "23:59", timeZone: "Europe/Berlin" },
+    });
+    expect(JSON.stringify(describeConfig(CONFIG))).toContain('["Daily report","at 08:00 UTC"]');
+  });
+
+  it("finds the last report time in the zone, across daylight saving time", () => {
+    const berlin = (now: number): string => new Date(lastOccurrence(now, "08:00", "Europe/Berlin")).toISOString();
+    expect(berlin(Date.UTC(2026, 11, 14, 10))).toBe("2026-12-14T07:00:00.000Z");
+    expect(berlin(Date.UTC(2026, 11, 14, 6, 59))).toBe("2026-12-13T07:00:00.000Z");
+    expect(berlin(Date.UTC(2026, 11, 14, 7))).toBe("2026-12-14T07:00:00.000Z");
+    expect(berlin(Date.UTC(2026, 2, 29, 12))).toBe("2026-03-29T06:00:00.000Z");
+    expect(berlin(Date.UTC(2026, 2, 29, 5))).toBe("2026-03-28T07:00:00.000Z");
+    expect(berlin(Date.UTC(2026, 9, 25, 12))).toBe("2026-10-25T07:00:00.000Z");
+    expect(new Date(lastOccurrence(Date.UTC(2026, 0, 1, 3), "23:30", "America/New_York")).toISOString()).toBe(
+      "2025-12-31T04:30:00.000Z",
+    );
+    expect(new Date(lastOccurrence(Date.UTC(2026, 0, 1), "00:00", "UTC")).toISOString()).toBe(
+      "2026-01-01T00:00:00.000Z",
+    );
   });
 
   it("accepts the edges", () => {

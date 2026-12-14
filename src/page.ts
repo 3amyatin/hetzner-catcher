@@ -371,6 +371,10 @@ function secret(name: string, set: boolean): string {
   return `<input type="password" name="${esc(name)}" autocomplete="off" placeholder="${hint}">`;
 }
 
+function zones(): string[] {
+  return Intl.supportedValuesOf("timeZone");
+}
+
 function select(name: string, options: string[], chosen: string | undefined, empty: string): string {
   const all = chosen !== undefined && !options.includes(chosen) ? [chosen, ...options] : options;
   const list = all.map((option) => `<option${option === chosen ? " selected" : ""}>${esc(option)}</option>`).join("");
@@ -395,7 +399,7 @@ function tick(name: string, value: string, label: string, checked: boolean, type
 
 /** Step two: everything else, chosen from what the project has. */
 export function formPage(setup: Extract<Setup, { step: "form" }>, notice?: Answer): string {
-  const { project, values, secrets, topic, errors } = setup;
+  const { project, values, secrets, topic, zone, errors } = setup;
   const has = (setting: string): boolean => secrets.includes(setting);
   const split = (text: string | undefined): string[] => (text ? text.split(",").map((entry) => entry.trim()) : []);
   const wanted = split(values.TYPES).map((pair) => pair.split("=").map((part) => part.trim()));
@@ -511,6 +515,12 @@ export function formPage(setup: Extract<Setup, { step: "form" }>, notice?: Answe
         "on",
         "A daily report while armed: still running, and what Hetzner offers now",
         values.DAILY_REPORT !== "off",
+      ) +
+      field(
+        "Time of the daily report",
+        `<input type="time" name="report_time" value="${esc(values.REPORT_TIME ?? "")}" placeholder="08:00">` +
+          select("time_zone", zones(), values.TIME_ZONE ?? zone, "UTC"),
+        "Empty is 08:00. The time zone is proposed from where your browser is.",
       ) +
       tick(
         "server_details",

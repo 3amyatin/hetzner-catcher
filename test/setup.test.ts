@@ -44,6 +44,8 @@ const FORM: [string, string][] = [
   ["interval", "15"],
   ["daily_report", "on"],
   ["server_details", "on"],
+  ["report_time", ""],
+  ["time_zone", ""],
   ["overcap_remind", ""],
   ["notify", "telegram"],
   ["telegram_bot_token", "bot-secret"],
@@ -150,6 +152,18 @@ suite("the setup, from nothing to a passing preflight", () => {
     expect(await page("/preflight", {})).toContain("Preflight passed.");
     expect(fake.messages).toEqual(["Hetzner catcher preflight: notifications work."]);
     expect(fake.orders()).toEqual([]);
+  });
+
+  it("proposes the time zone of the browser until one is stored", async () => {
+    await seed({});
+    const proposed = await (await call("/setup", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
+    expect(proposed).toContain("<option selected>Europe/Berlin</option>");
+    expect(proposed).toContain('name="report_time" value=""');
+    expect(await page("/setup")).not.toContain("<option selected>Europe/Berlin</option>");
+    await seed({ HETZNER_CATCHER_TIME_ZONE: "Asia/Tokyo", HETZNER_CATCHER_REPORT_TIME: "07:30" });
+    const stored = await (await call("/setup", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
+    expect(stored).toContain("<option selected>Asia/Tokyo</option>");
+    expect(stored).toContain('name="report_time" value="07:30"');
   });
 
   it("shows the stored choices again, and no stored secret", async () => {

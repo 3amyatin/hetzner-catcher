@@ -69,7 +69,9 @@ async function setup(request: Request, path: string, catcher: DurableObjectStub<
   const data = await catcher.setup();
   if (data.step === "locked") return html(409, lockedPage());
   if (data.step === "failed") return html(502, failedPage(data.message));
-  return html(200, data.step === "token" ? tokenPage(data.notice ?? notice) : formPage(data, notice));
+  if (data.step === "token") return html(200, tokenPage(data.notice ?? notice));
+  const zone = (request.cf as { timezone?: unknown } | undefined)?.timezone;
+  return html(200, formPage({ ...data, zone: typeof zone === "string" ? zone : undefined }, notice));
 }
 
 const encoder = new TextEncoder();

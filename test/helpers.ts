@@ -33,6 +33,8 @@ export const CONFIG: Config = {
   projectMarker: "marker",
   interval: 15,
   dailyReport: true,
+  reportTime: "08:00",
+  timeZone: "UTC",
   overCapRemind: 1,
   serverDetails: true,
   userData: "#cloud-config\n",

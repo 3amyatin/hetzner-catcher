@@ -19,6 +19,8 @@ export const MIN_INTERVAL = SECONDS_PER_REQUEST * REQUESTS_PER_POLL;
 export const MAX_INTERVAL = 3600;
 export const DEFAULT_INTERVAL = 15;
 export const DEFAULT_OVERCAP_REMIND = 1;
+export const DEFAULT_REPORT_TIME = "08:00";
+export const DEFAULT_TIME_ZONE = "UTC";
 export const MAX_OVERCAP_REMIND = 168;
 export const USER_DATA_LIMIT = 32 * 1024;
 export const ACTION_TIMEOUT = 300;
@@ -99,6 +101,10 @@ export interface Config {
   interval: number;
   /** A message once a day while armed, saying that the catcher still runs. */
   dailyReport: boolean;
+  /** The local time of day of the daily report, `HH:MM` in `timeZone`. */
+  reportTime: string;
+  /** An IANA time zone such as Europe/Berlin. */
+  timeZone: string;
   /** Hours between reminders about wanted types in stock above their cap; 0 tells only when they appear. */
   overCapRemind: number;
   /** Name the cores, memory and disk of a type wherever a message names the type. */
@@ -378,6 +384,8 @@ const SETTINGS = [
   "PROJECT_MARKER",
   "INTERVAL",
   "DAILY_REPORT",
+  "REPORT_TIME",
+  "TIME_ZONE",
   "OVERCAP_REMIND",
   "SERVER_DETAILS",
   "USER_DATA",
@@ -570,6 +578,11 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
     bad("DAILY_REPORT", "is not on or off");
   }
 
+  const reportTime = values.REPORT_TIME ?? DEFAULT_REPORT_TIME;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(reportTime)) bad("REPORT_TIME", "is not a time of day like 08:00");
+  const timeZone = values.TIME_ZONE ?? DEFAULT_TIME_ZONE;
+  if (!knownZone(timeZone)) bad("TIME_ZONE", "is not a time zone like Europe/Berlin");
+
   let overCapRemind = DEFAULT_OVERCAP_REMIND;
   if (values.OVERCAP_REMIND !== undefined) {
     overCapRemind = /^\d{1,3}$/.test(values.OVERCAP_REMIND) ? Number(values.OVERCAP_REMIND) : Number.NaN;
@@ -603,6 +616,8 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
       projectMarker,
       interval,
       dailyReport,
+      reportTime,
+      timeZone,
       overCapRemind,
       serverDetails,
       userData,
@@ -621,7 +636,7 @@ export function describeConfig(config: Config): [string, string][] {
     ["SSH keys", config.sshKeys.join(", ")],
     ["Project marker", config.projectMarker ?? "none: project not verified"],
     ["Poll interval", `${config.interval} s`],
-    ["Daily report", config.dailyReport ? "on" : "off"],
+    ["Daily report", config.dailyReport ? `at ${config.reportTime} ${config.timeZone}` : "off"],
     [
       "Reminder about types above their cap",
       config.overCapRemind ? `every ${config.overCapRemind} h while in stock` : "off: each offer told once per Arm",
@@ -826,6 +841,53 @@ export function goneMessage(config: Config, gone: Offer[]): string {
   ].join("\n");
 }
 
+function knownZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** How far the wall clock of `zone` is ahead of UTC at the instant `at`, in milliseconds. */
+function zoneOffset(at: number, zone: string): number {
+  const parts: Record<string, number> = {};
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  });
+  for (const part of format.formatToParts(at)) parts[part.type] = Number(part.value);
+  const wall = Date.UTC(
+    parts.year ?? 0,
+    (parts.month ?? 1) - 1,
+    parts.day ?? 1,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  );
+  return wall - (at - (at % 1000));
+}
+
+/** The latest instant at or before `now` when the clock of `zone` showed `time` (`HH:MM`). */
+export function lastOccurrence(now: number, time: string, zone: string): number {
+  const [hour = 0, minute = 0] = time.split(":").map(Number);
+  const today = new Date(now + zoneOffset(now, zone));
+  const on = (back: number): number => {
+    const wall = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - back, hour, minute);
+    // Twice, so that the offset is the one in force at the result, across a change of daylight saving time.
+    return wall - zoneOffset(wall - zoneOffset(wall, zone), zone);
+  };
+  const latest = on(0);
+  return latest <= now ? latest : on(1);
+}
+
 /** What the daily report needs to know about the run so far. */
 export interface Progress {
   armedAt: number;
@@ -852,7 +914,7 @@ export function dailyReportMessage(config: Config, progress: Progress): string {
     `Now: ${progress.picture ? pictureText(progress.picture) : "no answer yet"}`,
     ...types,
     progress.lastError ? `Last poll failed: ${progress.lastError}` : "The last poll went through.",
-    "Switch this message off under Set up.",
+    "Change its time or switch it off under Set up.",
   ].join("\n");
 }
 

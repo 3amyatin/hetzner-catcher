@@ -13,6 +13,8 @@ export interface Options {
   form?: Record<string, string> | [string, string][];
   /** Bindings of the Worker that differ from the usual ones. */
   settings?: Record<string, unknown>;
+  /** What Cloudflare knows about the visitor, such as its time zone. */
+  cf?: Record<string, unknown>;
 }
 
 /** One request to the Worker, as a browser on its own page sends it. */
@@ -22,7 +24,7 @@ export function call(path: string, options: Options = {}): Promise<Response> {
   const method = options.method ?? (options.form ? "POST" : "GET");
   if (method !== "GET" && options.origin !== null) headers.set("Origin", options.origin ?? ORIGIN);
   const body = options.form ? new URLSearchParams(options.form) : undefined;
-  const request = new Request(ORIGIN + path, { method, headers, body, redirect: "manual" });
+  const request = new Request(ORIGIN + path, { method, headers, body, redirect: "manual", cf: options.cf });
   return worker.fetch(request as never, { ...env, ...options.settings } as Env);
 }
 

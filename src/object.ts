@@ -16,6 +16,7 @@ import {
   Hetzner,
   httpSend,
   type Job,
+  lastOccurrence,
   leftovers,
   loadConfig,
   Notifier,
@@ -61,7 +62,7 @@ export interface State {
   inStock?: Offer[];
   /** Per `type@location`: when the owner was last told it is in stock above its cap, and that it is gone. */
   told?: Record<string, { above?: number; gone?: number }>;
-  /** When the last daily report was due; the first is due a day after the Arm. */
+  /** When the last daily report was sent; the first goes at the report time after the Arm. */
   dailyReportAt?: number;
   report?: { title: string; at: number; passed: boolean; lines: string[] };
 }
@@ -99,6 +100,8 @@ export type Setup =
       secrets: string[];
       /** A topic nobody can guess, proposed while none is stored. */
       topic?: string;
+      /** The time zone of the browser, as Cloudflare places it, proposed while none is stored. */
+      zone?: string;
       errors: string[];
     };
 
@@ -111,7 +114,6 @@ const EVENTS_KEPT = 200;
 const EVENTS_SHOWN = 60;
 const PICTURE_EVERY = 3_600_000;
 const HOUR = 3_600_000;
-const REPORT_EVERY = 24 * HOUR;
 const INVALID = "the configuration has errors; the status page lists them";
 const LOCKED = "Disarm first: the settings cannot change while the catcher is armed or an order is being followed.";
 const CHANGED = "hetzner-catcher: the settings were changed on the status page.";
@@ -536,10 +538,10 @@ export class Catcher extends DurableObject<Env> {
         state.inStock = orderable;
       }
       // Marked before it is sent, so a failed delivery waits for the next day.
-      const due = state.dailyReportAt ?? state.armedAt ?? now;
-      if (config.dailyReport && now - due >= REPORT_EVERY) {
+      const since = state.dailyReportAt ?? state.armedAt ?? now;
+      if (config.dailyReport && lastOccurrence(now, config.reportTime, config.timeZone) > since) {
         state.dailyReportAt = now;
-        daily = dailyReportMessage(config, { ...state, armedAt: state.armedAt ?? due, now });
+        daily = dailyReportMessage(config, { ...state, armedAt: state.armedAt ?? since, now });
       }
       // Never more than half of what Hetzner allows, however short the interval.
       wait = Math.max(config.interval, SECONDS_PER_REQUEST * deps.api.requests);

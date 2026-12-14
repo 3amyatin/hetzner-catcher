@@ -182,6 +182,8 @@ export function toRecord(form: Form, stored: Settings): Settings {
   put("INTERVAL", one(form, "interval"));
   // An unticked box posts nothing, and nothing stored means on.
   put("DAILY_REPORT", one(form, "daily_report") === "on" ? "" : "off");
+  put("REPORT_TIME", one(form, "report_time"));
+  put("TIME_ZONE", one(form, "time_zone"));
   put("SERVER_DETAILS", one(form, "server_details") === "on" ? "" : "off");
   put("OVERCAP_REMIND", one(form, "overcap_remind"));
   put("NOTIFY", one(form, "notify"));

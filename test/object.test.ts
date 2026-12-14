@@ -202,36 +202,38 @@ suite("arming and polling", () => {
     expect(fake.messages).toHaveLength(told + 1);
   });
 
-  it("reports once a day while armed, and not at all when switched off", async () => {
+  it("reports once a day at the report time while armed, and not at all when switched off", async () => {
+    await settings({ HETZNER_CATCHER_REPORT_TIME: "08:00", HETZNER_CATCHER_TIME_ZONE: "Europe/Berlin" });
+    // 11:00 in Berlin; the report is due at 08:00 there, 07:00 UTC.
+    clock = Date.UTC(2026, 11, 14, 10, 0);
     await catcher().arm();
-    const armedAt = clock;
     await alarm();
-    clock = armedAt + 86_399_000;
+    clock = Date.UTC(2026, 11, 15, 6, 59);
     await alarm();
     expect(fake.messages).toHaveLength(1);
-    clock = armedAt + 86_400_000 + 3_600_000;
+    clock = Date.UTC(2026, 11, 15, 7, 0, 30);
     let view = await alarm();
     expect(fake.messages).toHaveLength(2);
     expect(fake.messages[1]).toBe(
       "Hetzner catcher: daily report\n" +
-        "Still armed, for 1 d 1 h, 3 polls. Nothing was ordered yet.\n" +
+        "Still armed, for 21 h, 3 polls. Nothing was ordered yet.\n" +
         `Now: ${view.state.picture?.map((offer) => `${offer.type}@${offer.location}=no`).join(" ")}\n` +
         "Types: cx43: 8 vCPU, 16 GB RAM, 160 GB disk, x86; cax31: 8 vCPU, 16 GB RAM, 160 GB disk, arm\n" +
         "The last poll went through.\n" +
-        "Switch this message off under Set up.",
+        "Change its time or switch it off under Set up.",
     );
     expect(lines(view)).toContain("daily report sent");
     expect(view.state.dailyReportAt).toBe(clock);
 
-    // The next one is due a day after the last, and a failed poll is named.
+    // The next one is due at the next 08:00, and a failed poll is named.
     clock += 3_600_000;
     await alarm();
     expect(fake.messages).toHaveLength(2);
-    clock += 86_400_000;
+    clock = Date.UTC(2026, 11, 16, 7, 5);
     fake.failures = { "GET /server_types": [503, "service_error"] };
     view = await alarm();
     expect(fake.messages).toHaveLength(3);
-    expect(fake.messages[2]).toContain("Still armed, for 2 d 2 h, 5 polls.");
+    expect(fake.messages[2]).toContain("Still armed, for 1 d 21 h, 5 polls.");
     expect(fake.messages[2]).toContain("Last poll failed: 503 service_error");
 
     // A failed delivery waits for the next day.

@@ -71,6 +71,7 @@ tr:last-child td{border-bottom:0}
 .tag{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
 .tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.off{background:var(--off-soft);color:var(--off)}.tag.now{background:var(--brand-soft);color:var(--brand)}
 .small{font-size:13px;color:var(--muted)}
+.small-btn{padding:6px 12px;font-size:13px;white-space:nowrap}.small-btn.add{color:var(--brand);border-color:var(--brand)}
 .filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
 .filters label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 select,input{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink)}
@@ -186,13 +187,13 @@ input.num{width:90px}
     <label>&nbsp;<button class="btn main">Show</button></label>
   </form>
   <table>
-    <tr><th>Server</th><th>vCPU</th><th>RAM</th><th>Disk</th><th>Where</th><th>Per month</th><th>Now</th></tr>
-    <tr><td><b>cx33</b> <span class="tag now">watched</span><br><span class="small">Intel/AMD, shared</span></td><td>4</td><td>8 GB</td><td>80 GB</td><td>Nuremberg</td><td>€5.49</td><td><span class="tag off">sold out</span></td></tr>
-    <tr><td><b>cax21</b> <span class="tag now">watched</span><br><span class="small">Arm, shared</span></td><td>4</td><td>8 GB</td><td>80 GB</td><td>Helsinki</td><td>€7.99</td><td><span class="tag ok">free</span></td></tr>
-    <tr><td><b>cpx32</b><br><span class="small">AMD, shared</span></td><td>4</td><td>8 GB</td><td>160 GB</td><td>Falkenstein</td><td>€8.99</td><td><span class="tag ok">free</span></td></tr>
-    <tr><td><b>ccx13</b><br><span class="small">AMD, dedicated</span></td><td>2</td><td>8 GB</td><td>80 GB</td><td>Nuremberg</td><td>€9.99</td><td><span class="tag ok">free</span></td></tr>
+    <tr><th>Server</th><th>vCPU</th><th>RAM</th><th>Disk</th><th>Where</th><th>Per month</th><th>Now</th><th></th></tr>
+    <tr><td><b>cx33</b> <span class="tag now">watched</span><br><span class="small">Intel/AMD, shared</span></td><td>4</td><td>8 GB</td><td>80 GB</td><td>Nuremberg</td><td>€5.49</td><td><span class="tag off">sold out</span></td><td><button class="btn small-btn">Remove</button></td></tr>
+    <tr><td><b>cax21</b> <span class="tag now">watched</span><br><span class="small">Arm, shared</span></td><td>4</td><td>8 GB</td><td>80 GB</td><td>Helsinki</td><td>€7.99</td><td><span class="tag ok">free</span></td><td><button class="btn small-btn">Remove</button></td></tr>
+    <tr><td><b>cpx32</b><br><span class="small">AMD, shared</span></td><td>4</td><td>8 GB</td><td>160 GB</td><td>Falkenstein</td><td>€8.99</td><td><span class="tag ok">free</span></td><td><button class="btn small-btn add">+ Add to catch list</button></td></tr>
+    <tr><td><b>ccx13</b><br><span class="small">AMD, dedicated</span></td><td>2</td><td>8 GB</td><td>80 GB</td><td>Nuremberg</td><td>€9.99</td><td><span class="tag ok">free</span></td><td><button class="btn small-btn add">+ Add to catch list</button></td></tr>
   </table>
-  <p class="small">Prices without VAT and without the €0.50 public IPv4 address. <a href="#settings">Watch a server</a> from the settings.</p>
+  <p class="small">Prices without VAT and without the €0.50 public IPv4 address. Add a server to your catch list here; set its price limit in Settings.</p>
 </section>
 
 </div>

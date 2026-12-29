@@ -624,7 +624,7 @@ export class Catcher extends DurableObject<Env> {
       const stored = this.#record();
       return stored?.[TOKEN] ? only(stored, toRecord(form, stored), NOTIFY_SETTINGS) : undefined;
     };
-    let next = draft();
+    const next = draft();
     if (!next) return refuse("Enter the Hetzner API token first.");
     let chat: string | undefined;
     const bot = next[`${PREFIX}TELEGRAM_BOT_TOKEN`];
@@ -646,12 +646,12 @@ export class Catcher extends DurableObject<Env> {
         return refuse("The test message could not be sent by {channel}; nothing was changed.", { channel });
       }
     }
-    // The channel was asked meanwhile, and the object served other requests: look again.
+    // The channel was asked meanwhile, and the object served other requests: look again. The
+    // channel fields saved are the ones just tested; the rest comes from the record as it is now.
     if (ordering()) return refuse(ORDER_RUNNING);
-    next = draft();
-    if (!next) return refuse("Enter the Hetzner API token first.");
-    if (chat) next[`${PREFIX}TELEGRAM_CHAT_ID`] = chat;
-    const told = await this.#store(next, this.#config(), true);
+    const latest = this.#record();
+    if (!latest?.[TOKEN]) return refuse("Enter the Hetzner API token first.");
+    const told = await this.#store(only(latest, next, NOTIFY_SETTINGS), this.#config(), true);
     const sent =
       channel === "none"
         ? phrase("Saved. Nothing is sent from now on.")

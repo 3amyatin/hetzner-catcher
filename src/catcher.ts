@@ -440,7 +440,7 @@ function unique(values: string[]): boolean {
 }
 
 type Values = Partial<Record<Setting, string>>;
-type Required = (setting: Setting, valid: (value: string) => boolean, rule: string) => string;
+type Needed = (setting: Setting, valid: (value: string) => boolean, rule: string) => string;
 type Bad = (setting: Setting, rule: string) => void;
 
 /** The known settings of a record, trimmed. Unknown and non-text settings go to `errors`. */
@@ -462,11 +462,11 @@ function readValues(environment: Record<string, unknown>, errors: string[]): Val
   return values;
 }
 
-function checks(values: Values, errors: string[]): { bad: Bad; required: Required } {
+function checks(values: Values, errors: string[]): { bad: Bad; required: Needed } {
   const bad: Bad = (setting, rule) => {
     errors.push(`${PREFIX}${setting} ${rule}`);
   };
-  const required: Required = (setting, valid, rule) => {
+  const required: Needed = (setting, valid, rule) => {
     const value = values[setting];
     if (value === undefined) bad(setting, "is missing");
     else if (!valid(value)) bad(setting, rule);
@@ -476,7 +476,7 @@ function checks(values: Values, errors: string[]): { bad: Bad; required: Require
 }
 
 /** The notification channel. Only the settings of the chosen channel are read. */
-function readNotify(values: Values, bad: Bad, required: Required): Notify {
+function readNotify(values: Values, bad: Bad, required: Needed): Notify {
   const printable = (value: string): boolean => PRINTABLE.test(value);
   const channel = required(
     "NOTIFY",

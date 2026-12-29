@@ -1031,6 +1031,29 @@ suite("review fixes", () => {
     expect(await catcher().saveNotify({ notify: ["none"], telegram_chat_id: ["42"] })).toMatchObject({ ok: true });
   });
 
+  it("saves the channel that was tested, and keeps what another request saved meanwhile", async () => {
+    await seed({ HETZNER_CATCHER_NOTIFY: "ntfy", HETZNER_CATCHER_NTFY_URL: "https://ntfy.example/tested" });
+    let during = false;
+    runtime.fetch = async (url, init) => {
+      if (!during && String(url).includes("ntfy.example/tested")) {
+        during = true;
+        // Another tab saves the whole form, with another topic, while the test message is on its way.
+        const other = form({ name: "changed", notify: "ntfy", ntfy_url: "https://ntfy.example/untested" });
+        await catcher().saveSetup(Object.fromEntries(other.map(([name, value]) => [name, [value]])));
+      }
+      return fake.fetch(url, init);
+    };
+    // The stored topic is kept by an empty field, and it is the one tested.
+    const answer = await catcher().saveNotify({ notify: ["ntfy"], ntfy_url: [""], telegram_chat_id: ["42"] });
+    expect(answer).toMatchObject({ ok: true });
+    expect(during).toBe(true);
+    expect((await storage()).settings).toMatchObject({
+      HETZNER_CATCHER_NAME: "changed",
+      HETZNER_CATCHER_NOTIFY: "ntfy",
+      HETZNER_CATCHER_NTFY_URL: "https://ntfy.example/tested",
+    });
+  });
+
   it("keeps the wizard on the locations when they give too many combinations", async () => {
     await page("/setup/token", { token: "hetzner-secret" });
     const posted: Record<string, string> = { go: "next" };

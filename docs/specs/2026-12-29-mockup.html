@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>hetzner-catcher: design mockup</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f4f6f5;--panel:#fff;--ink:#16211e;--muted:#5d6b67;--line:#e1e7e4;
+  --brand:#0f6b5c;--brand-ink:#fff;--brand-soft:#e3f2ee;
+  --ok:#1f8a4c;--ok-soft:#e4f5ea;--warn:#a66300;--warn-soft:#fdf1dc;--off:#5b6763;--off-soft:#eef1f0;
+  --radius:14px;--shadow:0 1px 2px rgba(16,33,30,.06),0 4px 16px rgba(16,33,30,.05);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f1513;--panel:#161e1c;--ink:#e7efec;--muted:#93a39e;--line:#26302d;
+  --brand:#3cc1a6;--brand-ink:#08211c;--brand-soft:#16302a;
+  --ok:#4fd08a;--ok-soft:#14301f;--warn:#f0ad4e;--warn-soft:#33270f;--off:#9aa8a3;--off-soft:#1d2624;
+  --shadow:none;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--brand)}
+.wrap{max-width:980px;margin:0 auto;padding:0 20px 64px}
+.note{background:var(--warn-soft);color:var(--warn);text-align:center;font-size:13px;padding:6px}
+header{display:flex;align-items:center;gap:24px;padding:18px 0}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:var(--ink);text-decoration:none}
+.logo i{width:30px;height:30px;border-radius:9px;background:var(--brand);display:grid;place-items:center;color:var(--brand-ink);font-style:normal;font-size:16px}
+nav{display:flex;gap:4px;flex:1}
+nav a{color:var(--muted);text-decoration:none;padding:7px 12px;border-radius:9px;font-size:15px}
+nav a.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow);font-weight:600}
+.lang{display:flex;gap:2px;font-size:13px}
+.lang a{color:var(--muted);text-decoration:none;padding:4px 7px;border-radius:6px}
+.lang a.on{color:var(--ink);font-weight:700;background:var(--off-soft)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px;margin-top:16px}
+h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 14px;font-weight:600}
+.hero{display:grid;grid-template-columns:1fr auto;gap:20px;align-items:center;padding:28px}
+.pill{display:inline-flex;align-items:center;gap:8px;background:var(--brand-soft);color:var(--brand);font-weight:700;font-size:14px;padding:5px 12px;border-radius:99px}
+.pill b{width:9px;height:9px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 0 var(--brand);animation:pulse 1.8s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--brand) 60%,transparent)}100%{box-shadow:0 0 0 10px transparent}}
+.hero h1{font-size:30px;line-height:1.2;margin:12px 0 6px;letter-spacing:-.01em}
+.hero p{margin:0;color:var(--muted)}
+.btn{display:inline-block;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-weight:600;padding:10px 18px;border-radius:10px;text-decoration:none;cursor:pointer}
+.btn.main{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:22px;grid-column:1/-1}
+.step{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--muted)}
+.step span{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--off-soft)}
+.step.done span{background:var(--ok-soft);color:var(--ok)}
+.step.now{color:var(--ink);font-weight:600}.step.now span{background:var(--brand);color:var(--brand-ink)}
+.alert{display:flex;gap:16px;align-items:center;justify-content:space-between;background:var(--warn-soft);border:1px solid color-mix(in srgb,var(--warn) 30%,transparent);border-radius:var(--radius);padding:16px 20px;margin-top:16px}
+.alert p{margin:0}.alert strong{color:var(--warn)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.type{border:1px solid var(--line);border-radius:12px;padding:18px}
+.type .top{display:flex;justify-content:space-between;align-items:baseline}
+.type .name{font-size:20px;font-weight:700}
+.type .spec{color:var(--muted);font-size:14px;margin:2px 0 12px}
+.price{font-size:14px;color:var(--muted)}.price b{color:var(--ink);font-size:16px}
+.places{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{font-size:13px;padding:4px 10px;border-radius:99px;background:var(--off-soft);color:var(--off)}
+.chip.ok{background:var(--ok-soft);color:var(--ok);font-weight:600}
+.chip.warn{background:var(--warn-soft);color:var(--warn);font-weight:600}
+.meta{display:flex;gap:28px;flex-wrap:wrap;font-size:14px;color:var(--muted);margin-top:4px}
+.meta b{display:block;color:var(--ink);font-size:18px}
+details{margin-top:16px}
+summary{cursor:pointer;color:var(--muted);font-size:14px}
+.log{font:13px/1.7 ui-monospace,Menlo,monospace;color:var(--muted);margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.tag{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.off{background:var(--off-soft);color:var(--off)}.tag.now{background:var(--brand-soft);color:var(--brand)}
+.small{font-size:13px;color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.filters label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+select,input{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink)}
+input.num{width:90px}
+.pick{display:flex;gap:14px;align-items:flex-start}
+.pick input[type=checkbox]{width:20px;height:20px;margin-top:4px;accent-color:var(--brand)}
+.limit{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px}
+.saved{display:flex;gap:10px;align-items:center;background:var(--brand-soft);color:var(--brand);border-radius:10px;padding:10px 14px;font-size:14px;margin-bottom:16px}
+.section-title{font-size:22px;margin:40px 0 4px;text-transform:none;letter-spacing:-.01em;color:var(--ink)}
+.section-sub{color:var(--muted);margin:0}
+@media (max-width:640px){.hero{grid-template-columns:1fr}.steps{grid-template-columns:1fr 1fr}nav{display:none}}
+</style>
+</head>
+<body>
+<div class="note">Design mockup, not the real page: made-up data, nothing here works.</div>
+<div class="wrap">
+
+<header>
+  <a class="logo" href="#"><i>◎</i>hetzner-catcher</a>
+  <nav><a class="on" href="#">Status</a><a href="#servers">Servers</a><a href="#history">History</a><a href="#settings">Settings</a></nav>
+  <div class="lang"><a class="on" href="#">EN</a><a href="#">DE</a><a href="#">RU</a></div>
+  <a class="btn" href="#">Sign out</a>
+</header>
+
+<!-- 1. Status while watching -->
+<section class="card hero">
+  <div>
+    <span class="pill"><b></b>Watching</span>
+    <h1>Looking for a cx33 or cax21 for you</h1>
+    <p>As soon as one is free at your price, it is ordered and you get a Telegram message. You can close this page.</p>
+  </div>
+  <a class="btn" href="#">Pause</a>
+  <div class="steps">
+    <div class="step done"><span>✓</span>Settings</div>
+    <div class="step done"><span>✓</span>Test</div>
+    <div class="step now"><span>3</span>Watching</div>
+    <div class="step"><span>4</span>Server ready</div>
+  </div>
+</section>
+
+<div class="alert">
+  <p><strong>Available, but above your limit.</strong> cax21 in Helsinki was free at €7.99 a month at 14:21. Your limit is €6.50.</p>
+  <a class="btn" href="#settings">Change limit</a>
+</div>
+
+<section class="card">
+  <h2>Right now</h2>
+  <div class="grid">
+    <div class="type">
+      <div class="top"><span class="name">cx33</span><span class="price">limit <b>€6.00</b></span></div>
+      <div class="spec">4 vCPU · 8 GB RAM · 80 GB SSD · Intel/AMD · €5.49 a month</div>
+      <div class="places"><span class="chip">Nuremberg · sold out</span><span class="chip">Falkenstein · sold out</span><span class="chip">Helsinki · sold out</span></div>
+    </div>
+    <div class="type">
+      <div class="top"><span class="name">cax21</span><span class="price">limit <b>€6.50</b></span></div>
+      <div class="spec">4 vCPU · 8 GB RAM · 80 GB SSD · Arm · from €6.49 a month</div>
+      <div class="places"><span class="chip">Nuremberg · sold out</span><span class="chip">Falkenstein · sold out</span><span class="chip warn">Helsinki · €7.99, over limit</span></div>
+    </div>
+  </div>
+  <div class="meta" style="margin-top:20px">
+    <div>Last check<b>8 seconds ago</b></div>
+    <div>Checks so far<b>768</b></div>
+    <div>Watching since<b>10:02, 3 h 12 min</b></div>
+    <div>Daily report<b>tomorrow 09:00</b></div>
+  </div>
+  <details><summary>Technical details</summary>
+    <div class="log">14:21:07 poll 711: cx33@nbg1=no cx33@fsn1=no cx33@hel1=no cax21@nbg1=no cax21@fsn1=no cax21@hel1=yes(7.99&gt;6.50)<br>10:02:11 armed, checks every 15 s<br>10:02:10 ok image ubuntu-24.04 exists for x86 and arm</div>
+  </details>
+</section>
+
+<!-- 2. History -->
+<h2 class="section-title" id="history">History</h2>
+<p class="section-sub">Every search and every server this catcher bought.</p>
+<section class="card">
+  <table>
+    <tr><th>Started</th><th>Looked for</th><th>Result</th><th>Took</th><th></th></tr>
+    <tr><td>29 Dec, 10:02</td><td>cx33 ≤ €6.00, cax21 ≤ €6.50</td><td>still watching</td><td>3 h 12 min</td><td><span class="tag now">Watching</span></td></tr>
+    <tr><td>12 Dec, 21:40</td><td>cx23 ≤ €4.50</td><td><b>web-2</b> · cx23 in Falkenstein · €4.49 · 203.0.113.7</td><td>2 d 4 h</td><td><span class="tag ok">Bought</span></td></tr>
+    <tr><td>3 Dec, 08:15</td><td>cax31 ≤ €18.00</td><td>paused by you</td><td>6 h 40 min</td><td><span class="tag off">Paused</span></td></tr>
+  </table>
+</section>
+
+<!-- 3. Settings with saved defaults -->
+<h2 class="section-title" id="settings">Settings</h2>
+<p class="section-sub">What to buy. These choices are kept for your next server; only the Hetzner token is deleted after a purchase.</p>
+<section class="card">
+  <div class="saved">✓ Filled in from your last search. Change anything you like.</div>
+  <h2>Which servers, and up to what price</h2>
+  <div class="grid">
+    <label class="type pick"><input type="checkbox" checked><div>
+      <div class="name">cx33</div><div class="spec">4 vCPU · 8 GB · 80 GB · Intel/AMD<br>€5.49 a month now · sold out everywhere</div>
+      <div class="limit">Up to € <input class="num" value="6.00"> a month</div></div></label>
+    <label class="type pick"><input type="checkbox" checked><div>
+      <div class="name">cax21</div><div class="spec">4 vCPU · 8 GB · 80 GB · Arm<br>from €6.49 a month · sold out everywhere</div>
+      <div class="limit">Up to € <input class="num" value="6.50"> a month</div></div></label>
+  </div>
+  <p class="small" style="margin-top:14px">Name of the new server: <input value="web-3"> &nbsp; Where: Nuremberg, Falkenstein, Helsinki &nbsp; System: Ubuntu 24.04 &nbsp; Key: laptop &nbsp; Tell me by: Telegram</p>
+  <a class="btn main" href="#">Save and test</a>
+</section>
+
+<!-- 4. Server list -->
+<h2 class="section-title" id="servers">Servers</h2>
+<p class="section-sub">Every server Hetzner offers your project, with today's prices.</p>
+<section class="card">
+  <form class="filters">
+    <label>Processor<select><option>Any</option><option>Intel/AMD</option><option>Arm</option></select></label>
+    <label>CPU<select><option>Shared or dedicated</option><option>Shared</option><option>Dedicated</option></select></label>
+    <label>Where<select><option>Anywhere</option><option>Germany</option><option>Finland</option><option>USA</option><option>Singapore</option></select></label>
+    <label>vCPU at least<input class="num" value="4"></label>
+    <label>RAM at least<input class="num" value="8"></label>
+    <label>Price up to<input class="num" value="10"></label>
+    <label>&nbsp;<span><input type="checkbox"> free now only</span></label>
+    <label>&nbsp;<button class="btn main">Show</button></label>
+  </form>
+  <table>
+    <tr><th>Server</th><th>vCPU</th><th>RAM</th><th>Disk</th><th>Where</th><th>Per month</th><th>Now</th></tr>
+    <tr><td><b>cx33</b> <span class="tag now">watched</span><br><span class="small">Intel/AMD, shared</span></td><td>4</td><td>8 GB</td><td>80 GB</td><td>Nuremberg</td><td>€5.49</td><td><span class="tag off">sold out</span></td></tr>
+    <tr><td><b>cax21</b> <span class="tag now">watched</span><br><span class="small">Arm, shared</span></td><td>4</td><td>8 GB</td><td>80 GB</td><td>Helsinki</td><td>€7.99</td><td><span class="tag ok">free</span></td></tr>
+    <tr><td><b>cpx32</b><br><span class="small">AMD, shared</span></td><td>4</td><td>8 GB</td><td>160 GB</td><td>Falkenstein</td><td>€8.99</td><td><span class="tag ok">free</span></td></tr>
+    <tr><td><b>ccx13</b><br><span class="small">AMD, dedicated</span></td><td>2</td><td>8 GB</td><td>80 GB</td><td>Nuremberg</td><td>€9.99</td><td><span class="tag ok">free</span></td></tr>
+  </table>
+  <p class="small">Prices without VAT and without the €0.50 public IPv4 address. <a href="#settings">Watch a server</a> from the settings.</p>
+</section>
+
+</div>
+</body>
+</html>

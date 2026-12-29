@@ -597,8 +597,11 @@ export class Catcher extends DurableObject<Env> {
     const told = await this.#store(next, this.#config());
     // Kept as typed, so the step shows it again; the wizard goes on only once its own part is usable.
     const loaded = loadConfig(next);
-    const own =
-      "errors" in loaded ? loaded.errors.filter((error) => settings.some((name) => error.includes(PREFIX + name))) : [];
+    // Too many combinations is reported against the types, but adding locations causes it too.
+    const mine = (error: string): boolean =>
+      settings.some((name) => error.includes(PREFIX + name)) ||
+      (settings.includes("LOCATIONS") && error.includes("combinations"));
+    const own = "errors" in loaded ? loaded.errors.filter(mine) : [];
     return own.length
       ? answer(false, phrase("Saved, but this step is not complete: {errors}.", { errors: own.join("; ") }), ...told)
       : answer(true, phrase("Saved."), ...told);
@@ -610,9 +613,11 @@ export class Catcher extends DurableObject<Env> {
    * it fails, so a search never goes on with a channel that does not reach the owner.
    */
   async saveNotify(form: Form): Promise<Answer> {
+    // A poll may be sending an order right now: its state says so only once Hetzner answered, and
+    // it tells with the channel it read at its start. So a running alarm counts as an order too.
     const ordering = (): boolean => {
       const state = this.#state();
-      return Boolean(state.job || state.follow);
+      return Boolean(this.#alarmRunning || state.job || state.follow);
     };
     if (ordering()) return refuse(ORDER_RUNNING);
     const draft = (): Settings | undefined => {

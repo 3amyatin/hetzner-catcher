@@ -1010,3 +1010,44 @@ suite("the notifications, also while watching", () => {
     expect((await storage()).settings?.HETZNER_CATCHER_NOTIFY).not.toBe("none");
   });
 });
+
+suite("review fixes", () => {
+  it("refuses a new channel while a poll runs, because an order may be on its way", async () => {
+    await seed();
+    await catcher().arm();
+    let during: unknown;
+    runtime.fetch = async (url, init) => {
+      // The owner saves a new channel while this poll waits for Hetzner.
+      if (during === undefined && String(url).includes("/server_types")) {
+        during = await catcher().saveNotify({ notify: ["none"], telegram_chat_id: ["42"] });
+      }
+      return fake.fetch(url, init);
+    };
+    await runDurableObjectAlarm(catcher());
+    expect(during).toMatchObject({ ok: false, message: "An order is running; try again in a minute." });
+    expect((await storage()).settings).toMatchObject({ HETZNER_CATCHER_NOTIFY: "telegram" });
+    // Between polls it is open again.
+    runtime.fetch = fake.fetch;
+    expect(await catcher().saveNotify({ notify: ["none"], telegram_chat_id: ["42"] })).toMatchObject({ ok: true });
+  });
+
+  it("keeps the wizard on the locations when they give too many combinations", async () => {
+    await page("/setup/token", { token: "hetzner-secret" });
+    const posted: Record<string, string> = { go: "next" };
+    for (let index = 0; index < 9; index += 1) {
+      fake.types.set(`cx${index}`, serverType(`cx${index}`, "x86", "4.49", LOCATIONS));
+      posted[`type:cx${index}`] = String(index + 1);
+      posted[`cap:cx${index}`] = "5.00";
+    }
+    const response = await call("/setup/step/2", { cookie, form: posted });
+    expect(response.status).toBe(303);
+    const shown = await page("/setup/step/3", {
+      "location:nbg1": "1",
+      "location:fsn1": "2",
+      "location:hel1": "3",
+      go: "next",
+    });
+    expect(shown).toContain("Step 3 of 8");
+    expect(shown).toContain("combinations");
+  });
+});

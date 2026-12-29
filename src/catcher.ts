@@ -5,6 +5,8 @@
  * arguments, so the whole behaviour runs against a fake Hetzner Cloud and fake notification services in the tests.
  */
 
+import { WORKER_KEYS } from "./auth";
+
 export const API = "https://api.hetzner.cloud/v1";
 export const TELEGRAM = "https://api.telegram.org";
 export const CLOUDFLARE = "https://api.cloudflare.com/client/v4";
@@ -415,8 +417,9 @@ function validAdminKey(value: string): boolean {
 const ADMIN_KEY = `${PREFIX}ADMIN_KEY`;
 
 /**
- * The admin key when it is usable. It is the sign-in key of the Worker and its only secret:
- * every other setting is kept by the catcher itself.
+ * The admin key when it is usable. It is the sign-in key of the Worker; besides it the Worker
+ * holds only the optional sign-in and heartbeat settings of `auth.ts`. Every setting of the
+ * catcher itself is kept by the catcher.
  */
 export function adminKey(environment: Record<string, unknown>): string | undefined {
   const value = environment[ADMIN_KEY];
@@ -426,7 +429,7 @@ export function adminKey(environment: Record<string, unknown>): string | undefin
 /** Settings still bound to the Worker from the time they were its secrets. They are not read. */
 export function leftovers(environment: Record<string, unknown>): string[] {
   return Object.keys(environment)
-    .filter((key) => key.startsWith(PREFIX) && key !== ADMIN_KEY)
+    .filter((key) => key.startsWith(PREFIX) && key !== ADMIN_KEY && !WORKER_KEYS.includes(key))
     .sort()
     .map((key) => `${key} is still set on the Worker and is no longer read: delete it there`);
 }

@@ -45,6 +45,16 @@ Open the address that `wrangler deploy` or the Cloudflare dashboard shows, sign 
 4. Wait for the message with the address of your new server. The Hetzner token is then deleted; your other settings stay for the next search, which needs only a new token.
 5. Clean up when you are done: `npx wrangler delete`, and revoke the API token.
 
+## Your own address, sign-in and monitoring
+
+All optional; without them the Worker answers on its `workers.dev` address and the admin key is the password.
+
+- **Your own domain.** Add a [Workers custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) for a zone in your Cloudflare account: in the dashboard under Workers & Pages → hetzner-catcher → Settings → Domains & Routes → Add → Custom domain, or with `npx wrangler deploy --domain catcher.example.com`. It is not written into `wrangler.jsonc`, so your domain stays out of the repository. Once the domain answers, turn the `workers.dev` address off in the same place.
+- **Sign-in through your identity provider (OpenID Connect).** Register a confidential client with the redirect URI `https://<your address>/login/callback` and the scopes `openid email`, then set four Worker secrets with `npx wrangler secret put`: `HETZNER_CATCHER_OIDC_ISSUER` (the issuer URL, exactly as the provider's discovery document writes it), `HETZNER_CATCHER_OIDC_CLIENT_ID`, `HETZNER_CATCHER_OIDC_CLIENT_SECRET` and `HETZNER_CATCHER_OIDC_ALLOWED`: the one subject (`sub`) admitted, or one verified e-mail address. The page then sends you to the provider instead of asking for the admin key. The admin key stays set: it signs the session, and a script can still sign in with it at `POST /login`.
+- **Cloudflare Access.** Put a self-hosted [Access application](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) in front of your domain and set `HETZNER_CATCHER_ACCESS_TEAM_DOMAIN` (like `yourteam.cloudflareaccess.com`) and `HETZNER_CATCHER_ACCESS_AUDIENCE` (the application's audience tag). The Worker then checks the signed `Cf-Access-Jwt-Assertion` of every request and refuses one without a valid token; the admin key sign-in is gone. Set the secrets of one provider only, OpenID Connect or Access.
+- **Health.** `GET /healthz` answers `200 ok` when the Durable Object answers, without a sign-in, for an outside check. With Access, give `/healthz` a bypass policy.
+- **Heartbeat.** Set `HETZNER_CATCHER_HEARTBEAT_URL` to the ping URL of a check at [healthchecks.io](https://healthchecks.io) or a compatible service, with a period of 5 minutes. The cron trigger requests it every five minutes after it made sure the alarm runs, and the URL with `/fail` when that failed.
+
 ## How it tells you
 
 You choose one in the setup:

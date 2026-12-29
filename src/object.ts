@@ -457,6 +457,12 @@ export class Catcher extends DurableObject<Env> {
   // -------------------------------------------------------------------------------------------
   // What the operator can ask for
 
+  /** The answer of `/healthz`: the object runs and its storage reads. Nothing about the state. */
+  ping(): boolean {
+    this.ctx.storage.kv.get("state");
+    return true;
+  }
+
   async view(): Promise<View> {
     const lines = (where: string, limit: number): LogEntry[] =>
       this.ctx.storage.sql

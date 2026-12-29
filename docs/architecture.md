@@ -4,7 +4,7 @@ How hetzner-catcher is built now. What it does: [README](../README.md); every se
 
 ## Runtime
 
-One Worker serves the pages. One [Durable Object](https://developers.cloudflare.com/durable-objects/), `Catcher`, keeps the settings and the state and is its own scheduler: an alarm runs one poll and sets the next alarm. A cron trigger every five minutes only restarts an alarm that got lost. See [the platform decision](decisions/2026-12-01-cloudflare-workers.md).
+One Worker serves the pages. One [Durable Object](https://developers.cloudflare.com/durable-objects/), `Catcher`, keeps the settings and the state and is its own scheduler: an alarm runs one poll and sets the next alarm. A cron trigger every five minutes only restarts an alarm that got lost, then requests the optional heartbeat URL. See [the platform decision](decisions/2026-12-01-cloudflare-workers.md).
 
 A poll without stock costs two Hetzner requests: the lookup of the server name and the list of server types. Hetzner allows 3600 requests per hour and project; the catcher uses at most half of that: after every poll it waits the configured interval or two seconds per request it made, whichever is longer.
 
@@ -21,7 +21,8 @@ Free plan of Cloudflare Workers, as documented on 2026-12-01: 100,000 Durable Ob
 
 - `src/catcher.ts`: all the logic. It takes its HTTP transport, sleep and log as arguments and knows nothing about Cloudflare.
 - `src/object.ts`: the Durable Object. Its RPC methods answer with an English `message` and the same words as `say`, phrases the pages translate.
-- `src/index.ts`: the Worker. Sign-in, the language cookie, routes, the cron trigger.
+- `src/index.ts`: the Worker. Sign-in, the language cookie, routes, `/healthz`, the cron trigger and its heartbeat.
+- `src/auth.ts`: the optional sign-in through OpenID Connect or Cloudflare Access and the heartbeat URL, read from the Worker secrets. [Why](decisions/2026-12-30-sign-in-through-a-provider.md).
 - `src/page.ts`: the server-rendered pages: Status, Servers, History, Settings (the wizard and the one-page form). No script; filters, sliders and buttons are plain links and forms.
 - `src/i18n.ts`: the texts of the pages in English, German and Russian, looked up by the English wording. [Why](decisions/2026-12-29-texts-keyed-by-english.md).
 - `src/wizard.ts`: what the setup and the server list read from Hetzner, with GET requests only, and how a posted form becomes the stored settings.

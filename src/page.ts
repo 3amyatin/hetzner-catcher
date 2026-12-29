@@ -182,7 +182,7 @@ function page(frame: Frame, body: string): string {
   const { lang, tab, here } = frame;
   const signedIn = frame.signedIn ?? true;
   // The refresh always loads the status page, also after an action was posted.
-  const meta = frame.refresh ? `<meta http-equiv="refresh" content="${frame.refresh};url=/">` : "";
+  const meta = frame.refresh !== undefined ? `<meta http-equiv="refresh" content="${frame.refresh};url=/">` : "";
   const nav = signedIn
     ? `<nav aria-label="${tx(lang, "Pages")}">${TABS.map(
         ([name, href, label]) =>
@@ -244,6 +244,46 @@ export function keyPage(lang: Lang): string {
     `<div class="card center"><h1 class="title">${tx(lang, "No password set")}</h1><p class="hint">` +
       `${tx(lang, "Set the Worker secret {name} to at least 24 characters without spaces, then open this page again.", { name: "HETZNER_CATCHER_ADMIN_KEY" })}` +
       `</p></div>`,
+  );
+}
+
+/** The Worker secrets of the sign-in do not fit together. Their names are not secret. */
+export function misconfiguredPage(lang: Lang, errors: string[]): string {
+  return page(
+    { lang, title: "The sign-in settings are wrong", tab: "none", here: "/", signedIn: false },
+    `<div class="card center"><h1 class="title">${tx(lang, "The sign-in settings are wrong")}</h1>` +
+      `<p class="hint">${tx(lang, "Fix these Worker secrets, then open this page again.")}</p>${errorList(errors)}</div>`,
+  );
+}
+
+/** After the identity provider: a page that loads the status page, so the new cookie is sent. */
+export function enteredPage(lang: Lang): string {
+  return page(
+    { lang, title: "Signed in", tab: "none", here: "/", signedIn: false, refresh: 0 },
+    `<div class="card center"><h1 class="title">${tx(lang, "Signed in")}</h1>` +
+      `<p><a class="btn main" href="/">${tx(lang, "Continue")}</a></p></div>`,
+  );
+}
+
+const SIGN_IN_FAILED: Record<"refused" | "failed" | "down", Key> = {
+  refused: "This account may not use this catcher.",
+  failed: "The sign-in did not work. Try again.",
+  down: "The identity provider did not answer. Try again in a minute.",
+};
+
+export function signInFailedPage(lang: Lang, why: "refused" | "failed" | "down"): string {
+  return page(
+    { lang, title: "Sign in", tab: "none", here: "/", signedIn: false },
+    `<div class="center"><div class="notice no" role="alert">${tx(lang, SIGN_IN_FAILED[why])}</div>` +
+      `<div class="card"><p><a class="btn main" href="/">${tx(lang, "Sign in again")}</a></p></div></div>`,
+  );
+}
+
+export function signedOutPage(lang: Lang): string {
+  return page(
+    { lang, title: "Signed out", tab: "none", here: "/", signedIn: false },
+    `<div class="card center"><h1 class="title">${tx(lang, "Signed out")}</h1>` +
+      `<p><a class="btn main" href="/">${tx(lang, "Sign in")}</a></p></div>`,
   );
 }
 

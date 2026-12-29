@@ -155,6 +155,10 @@ const TEXTS = {
   },
   "Find my chat": { de: "Meinen Chat finden", ru: "Найти мой чат" },
   "Finish the settings": { de: "Einstellungen abschließen", ru: "Завершите настройку" },
+  "Fix these Worker secrets, then open this page again.": {
+    de: "Korrigiere diese Worker-Secrets und öffne die Seite dann erneut.",
+    ru: "Исправьте эти секреты Worker, затем откройте страницу снова.",
+  },
   "For a record in your mailbox; it rarely wakes anybody.": {
     de: "Für einen Beleg im Postfach; es weckt selten jemanden.",
     ru: "Для записи в почтовом ящике; редко кого будит.",
@@ -420,7 +424,10 @@ const TEXTS = {
     ru: "Показан в вашей панели Pushover",
   },
   "Sign in": { de: "Anmelden", ru: "Войти" },
+  "Sign in again": { de: "Erneut anmelden", ru: "Войти снова" },
   "Sign out": { de: "Abmelden", ru: "Выйти" },
+  "Signed in": { de: "Angemeldet", ru: "Вход выполнен" },
+  "Signed out": { de: "Abgemeldet", ru: "Вы вышли" },
   Size: { de: "Größe", ru: "Размер" },
   "Some settings are missing. Nothing can be watched before they are complete.": {
     de: "Einige Einstellungen fehlen. Vorher kann nichts beobachtet werden.",
@@ -495,6 +502,10 @@ const TEXTS = {
     de: "Die Liste wird mit deinem API-Token von Hetzner gelesen. Gib ihn zuerst in den Einstellungen ein.",
     ru: "Список читается из Hetzner вашим API-токеном. Сначала введите его в настройках.",
   },
+  "The identity provider did not answer. Try again in a minute.": {
+    de: "Der Identitätsanbieter hat nicht geantwortet. Versuche es in einer Minute erneut.",
+    ru: "Провайдер входа не ответил. Попробуйте через минуту.",
+  },
   "The new server": { de: "Der neue Server", ru: "Новый сервер" },
   "The new server is still being created.": {
     de: "Der neue Server wird noch erstellt.",
@@ -542,6 +553,18 @@ const TEXTS = {
       de: "Die Einstellungen können sich nicht ändern, während beobachtet wird, eine bezahlte Testbestellung läuft oder ein neuer Server erstellt wird.",
       ru: "Настройки нельзя менять во время слежения, платного тестового заказа или пока создаётся новый сервер.",
     },
+  "The sign-in did not work. Try again.": {
+    de: "Die Anmeldung hat nicht geklappt. Versuche es erneut.",
+    ru: "Вход не удался. Попробуйте ещё раз.",
+  },
+  "The sign-in settings are wrong": {
+    de: "Die Anmeldeeinstellungen sind falsch",
+    ru: "Настройки входа неверны",
+  },
+  "This account may not use this catcher.": {
+    de: "Dieses Konto darf diesen Catcher nicht benutzen.",
+    ru: "Этой учётной записи нельзя пользоваться этим catcher.",
+  },
   "The settings were changed meanwhile; nothing was changed. Try again.": {
     de: "Die Einstellungen wurden inzwischen geändert; nichts wurde geändert. Versuch es nochmal.",
     ru: "Настройки тем временем изменились; ничего не изменено. Попробуйте ещё раз.",

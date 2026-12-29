@@ -20,7 +20,7 @@ One Worker and one Durable Object on the free plan of Cloudflare Workers: see [A
 
 ## Settings
 
-The Worker itself has one setting, the secret `HETZNER_CATCHER_ADMIN_KEY`: your password for the status page, at least 24 characters without spaces. Everything else is entered on the page **Settings**, and the Worker keeps it in its Durable Object.
+The Worker itself needs one setting, the secret `HETZNER_CATCHER_ADMIN_KEY`: your password for the status page, at least 24 characters without spaces. Optional Worker secrets add a sign-in through OpenID Connect or Cloudflare Access and a heartbeat URL: see [the README](../README.md#your-own-address-sign-in-and-monitoring). Everything else is entered on the page **Settings**, and the Worker keeps it in its Durable Object.
 
 **Set up** leads through eight steps, one per page, each with links to where a value comes from and a recommended choice: the Hetzner token, what to catch, favourite locations, the new server, notifications, checks and reports, the free test, and the start. Each step saves only its own settings and goes on only once they are usable; the bar on top shows which steps are done and leads back to any of them. **All settings on one page** is the same form in one piece. The token is checked with one read request and stored only when Hetzner accepts it. The steps propose:
 
@@ -98,8 +98,8 @@ While armed, the catcher sends a daily report at the time of day you set, 08:00 
 ## Limits and advice
 
 - The catcher buys one server per deployment. For a second one, deploy a second Worker under another name.
-- A stranger who finds the address of your Worker cannot reach the catcher, but can use up the Worker's free requests of the day (100,000). Put [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/) in front of the Worker if that worries you; it adds a sign-in by e-mail code.
-- The sign-in is one shared admin key, kept in a signed cookie for 12 hours. Whoever has it decides what is bought: see [Security](../SECURITY.md).
+- A stranger who finds the address of your Worker cannot reach the catcher, but can use up the Worker's free requests of the day (100,000), and through `/healthz` the free requests of the Durable Object. Put [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/) in front of the Worker if that worries you; it adds a sign-in by e-mail code.
+- The sign-in is one shared admin key, or your identity provider, kept in a signed cookie for 12 hours. Whoever signs in decides what is bought: see [Security](../SECURITY.md).
 - Cloudflare delivers alarms at least once and may delay them. Expect the configured interval as a minimum, not as a promise.
 - One invocation may make 50 outgoing requests. The settings therefore allow at most 24 combinations of type and location, and at most 6 SSH keys.
 

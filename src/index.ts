@@ -1,18 +1,23 @@
+import { accessed, CALLBACK, CLEAR_FLOW, finish, heartbeat, mac, OIDC_COOKIE, same, signIn, start } from "./auth";
 import { adminKey } from "./catcher";
 import { LANGS, type Lang, pick } from "./i18n";
 import { type Answer, Catcher, running } from "./object";
 import {
+  enteredPage,
   failedPage,
   formPage,
   historyPage,
   keyPage,
   lockedPage,
   loginPage,
+  misconfiguredPage,
   notifyPage,
   type Progress,
   progress,
   readFilter,
   serversPage,
+  signedOutPage,
+  signInFailedPage,
   startPage,
   statusPage,
   stepPage,
@@ -44,11 +49,11 @@ const HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
-function html(status: number, body: string, headers: Record<string, string> = {}): Response {
-  return new Response(body, {
-    status,
-    headers: { ...HEADERS, "Content-Type": "text/html; charset=utf-8", ...headers },
-  });
+/** A page; extra headers as pairs when a name comes twice, like two cookies. */
+function html(status: number, body: string, headers: Record<string, string> | [string, string][] = {}): Response {
+  const all = new Headers({ ...HEADERS, "Content-Type": "text/html; charset=utf-8" });
+  for (const [name, value] of Array.isArray(headers) ? headers : Object.entries(headers)) all.append(name, value);
+  return new Response(body, { status, headers: all });
 }
 
 function text(status: number, body: string): Response {
@@ -193,23 +198,24 @@ async function servers(request: Request, lang: Lang, url: URL, catcher: DurableO
   return html(200, serversPage(lang, await catcher.servers(), readFilter(query), search, answer));
 }
 
-const encoder = new TextEncoder();
-
-async function digest(value: string): Promise<ArrayBuffer> {
-  return crypto.subtle.digest("SHA-256", encoder.encode(value));
+function sign(key: string, expires: number): Promise<string> {
+  return mac(key, `session:${expires}`);
 }
 
-/** Compare two secrets without telling by the time taken where they differ. */
-async function same(left: string, right: string): Promise<boolean> {
-  return crypto.subtle.timingSafeEqual(await digest(left), await digest(right));
+/** A new session cookie for the operator. */
+async function session(key: string): Promise<string> {
+  const expires = Math.floor(runtime.now() / 1000) + SESSION_SECONDS;
+  return cookie(`${expires}.${await sign(key, expires)}`, SESSION_SECONDS);
 }
 
-async function sign(key: string, expires: number): Promise<string> {
-  const secret = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign",
-  ]);
-  const signature = await crypto.subtle.sign("HMAC", secret, encoder.encode(`session:${expires}`));
-  return [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+/** Request the ping URL of the heartbeat. A failing ping is logged and never stops the watchdog. */
+async function ping(url: string): Promise<void> {
+  try {
+    const response = await runtime.fetch(url, { method: "GET" });
+    if (!response.ok) console.error(`heartbeat: the ping answered ${response.status}`);
+  } catch (error) {
+    console.error(`heartbeat: the ping failed with ${(error as Error).constructor.name}`);
+  }
 }
 
 /** The session is a signed expiry time: nothing is stored, so checking it needs no Durable Object. */
@@ -252,23 +258,77 @@ export default {
     const lang = pick(cookieValue(request, LANG_COOKIE), request.headers.get("Accept-Language"));
     const key = adminKey(settings);
     if (!key) return html(503, keyPage(lang));
+    const mode = signIn(settings);
+    if ("errors" in mode) return html(503, misconfiguredPage(lang, mode.errors));
+
+    // For an outside check, without a session: it answers when the Durable Object does.
+    if (!post && url.pathname === "/healthz") {
+      try {
+        await env.CATCHER.getByName("catcher").ping();
+        return text(200, "ok");
+      } catch (error) {
+        return text(503, `the Durable Object did not answer: ${(error as Error).constructor.name}`);
+      }
+    }
+
+    // Behind Cloudflare Access every request carries the token of the signed-in person.
+    if (mode.kind === "access") {
+      let valid: boolean;
+      try {
+        valid = await accessed(mode, request);
+      } catch {
+        return text(502, "the Cloudflare Access certificates could not be read");
+      }
+      if (!valid) return text(403, "a valid Cloudflare Access token is required");
+    }
 
     // A form on another site must not be able to press a button here.
     if (post && request.headers.get("Origin") !== url.origin) return text(403, "cross-site request refused");
 
-    if (post && url.pathname === "/login") {
+    // The admin key also signs in when OpenID Connect is set, so that a script can sign in.
+    if (post && url.pathname === "/login" && mode.kind !== "access") {
       const given = (await request.formData()).get("key");
-      if (typeof given !== "string" || !(await same(given.trim(), key))) return html(401, loginPage(lang, true));
-      const expires = Math.floor(runtime.now() / 1000) + SESSION_SECONDS;
-      return redirect({ "Set-Cookie": cookie(`${expires}.${await sign(key, expires)}`, SESSION_SECONDS) });
+      if (typeof given !== "string" || !(await same(given.trim(), key))) {
+        return mode.kind === "key" ? html(401, loginPage(lang, true)) : text(401, "that is not the admin key");
+      }
+      return redirect({ "Set-Cookie": await session(key) });
+    }
+
+    if (mode.kind === "oidc" && !post && url.pathname === CALLBACK) {
+      let result: "admitted" | "refused" | "failed";
+      try {
+        result = await finish(mode, key, url, cookieValue(request, OIDC_COOKIE));
+      } catch {
+        return html(502, signInFailedPage(lang, "down"), { "Set-Cookie": CLEAR_FLOW });
+      }
+      if (result !== "admitted") {
+        return html(result === "refused" ? 403 : 401, signInFailedPage(lang, result), { "Set-Cookie": CLEAR_FLOW });
+      }
+      // A page, not a redirect: a browser that arrived from the provider's site would not send
+      // the SameSite=Strict session cookie along a redirect, and would be sent back there.
+      return html(200, enteredPage(lang), [
+        ["Set-Cookie", await session(key)],
+        ["Set-Cookie", CLEAR_FLOW],
+      ]);
     }
 
     // Everything below this line is for the operator. Without a session the Durable Object is
     // never touched, so a stranger cannot spend its daily quota.
-    if (!(await signedIn(request, key))) {
-      return !post && url.pathname === "/" ? html(200, loginPage(lang, false)) : text(401, "sign in first");
+    if (mode.kind !== "access" && !(await signedIn(request, key))) {
+      if (post || url.pathname !== "/") return text(401, "sign in first");
+      if (mode.kind === "key") return html(200, loginPage(lang, false));
+      try {
+        const flow = await start(mode, key, url.origin);
+        return redirect({ "Set-Cookie": flow.cookie }, flow.location);
+      } catch {
+        return html(502, signInFailedPage(lang, "down"));
+      }
     }
-    if (post && url.pathname === "/logout") return redirect({ "Set-Cookie": cookie("", 0) });
+    if (post && url.pathname === "/logout") {
+      if (mode.kind === "access") return redirect({}, "/cdn-cgi/access/logout");
+      if (mode.kind === "oidc") return html(200, signedOutPage(lang), { "Set-Cookie": cookie("", 0) });
+      return redirect({ "Set-Cookie": cookie("", 0) });
+    }
 
     const catcher = env.CATCHER.getByName("catcher");
     if (!post && url.pathname === "/") return html(200, statusPage(lang, await catcher.view()));
@@ -296,7 +356,17 @@ export default {
     return html(200, statusPage(lang, await catcher.view(), answer));
   },
 
+  /** Every five minutes: restart a lost alarm, then tell the heartbeat check, if one is set. */
   async scheduled(_controller, env): Promise<void> {
-    await env.CATCHER.getByName("catcher").watchdog();
+    const beat = heartbeat(env as unknown as Record<string, unknown>);
+    if (typeof beat === "object") console.error(`heartbeat: ${beat.error}`);
+    const url = typeof beat === "string" ? beat : undefined;
+    try {
+      await env.CATCHER.getByName("catcher").watchdog();
+    } catch (error) {
+      if (url) await ping(`${url}/fail`);
+      throw error;
+    }
+    if (url) await ping(url);
   },
 } satisfies ExportedHandler<Env>;

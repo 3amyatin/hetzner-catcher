@@ -22,7 +22,15 @@ One Worker and one Durable Object on the free plan of Cloudflare Workers: see [A
 
 The Worker itself has one setting, the secret `HETZNER_CATCHER_ADMIN_KEY`: your password for the status page, at least 24 characters without spaces. Everything else is entered on the page **Settings**, and the Worker keeps it in its Durable Object.
 
-The setup has two steps. First the Hetzner API token: it is checked with one read request and stored only when Hetzner accepts it. Then one form, filled with what your project has:
+**Set up** leads through eight steps, one per page, each with links to where a value comes from and a recommended choice: the Hetzner token, what to catch, favourite locations, the new server, notifications, checks and reports, the free test, and the start. Each step saves only its own settings and goes on only once they are usable; the bar on top shows which steps are done and leads back to any of them. **All settings on one page** is the same form in one piece. The token is checked with one read request and stored only when Hetzner accepts it. The steps propose:
+
+- **What to catch:** the cheapest type that is in stock now, else the cheapest.
+- **Favourite locations:** an ordered list with Up, Down and Remove; the locations near you, by the time zone Cloudflare reports for your browser, are marked.
+- **The new server:** the newest Ubuntu with long-term support.
+- **Notifications:** Pushover, when a purchase should wake you.
+- **Checks and reports:** a check every 15 seconds.
+
+The fields, on either page, filled with what your project has:
 
 | Field                        | Required | Meaning                                                                                                       |
 | ---------------------------- | -------- | ------------------------------------------------------------------------------------------------------------- |
@@ -46,6 +54,7 @@ The order contains the name, the type, the location, the image, the SSH keys, th
 - A missing or malformed setting is listed on the status page and blocks every action until it is corrected.
 - A secret is never shown again: its field stays empty and says "set". Leave it empty to keep the stored value.
 - The settings can change only while the catcher is at rest: not while it watches, during a paid test order or while a create action is followed. **Servers** adds a type to the list or removes one at the same times only; an added type gets today's price as its limit.
+- The notifications are the exception: their step can change them while the catcher watches, though not while an order is followed. The new channel gets one test message first, and nothing changes when it fails, so a search never goes on with a channel that does not reach you. The start checks that already passed stay passed.
 - When settings are saved, the notification channel that was in force before gets one message, "the settings were changed on the status page". It is your signal if somebody else holds the admin key.
 - **Delete settings** removes all of them, the token included. Once a purchase is settled the Worker deletes the token on its own and keeps the rest, so a second catch needs only a new token.
 
@@ -84,7 +93,7 @@ While armed, the catcher sends a daily report at the time of day you set, 08:00 
 4. When a type is in stock, you get a message with the type, the location, the id, the addresses and the price, and a second one with the outcome of the create action. The catcher has then stopped.
 5. **Clean up**: `npx wrangler delete`, and revoke the API token in the Hetzner console.
 
-**Pause** stops the polling: a poll that is running sends no order any more, and only an order that was already on its way to Hetzner still counts. **Start a new search** returns a stopped or finished catcher to idle; if the bought server still exists, the next start finds it and stops again. After a purchase only the Hetzner token is deleted: the form of the next search is filled with your last choices and proposes the next server name (`web-2` after `web-1`). **History** lists every search with its outcome.
+**Pause** stops the polling: a poll that is running sends no order any more, and only an order that was already on its way to Hetzner still counts. **Start a new search** returns a stopped or finished catcher to idle; if the bought server still exists, the next start finds it and stops again. After a purchase only the Hetzner token is deleted: the form of the next search is filled with your last choices and proposes the next server name (`web-2` after `web-1`). **History** shows the servers the catcher bought, each with its type, location, price and addresses, and below them every search with its outcome. The log under **Technical details** is split the same way: the checks and stock of the searches, and apart from them the orders, new servers and paid test orders. The Worker log marks each line `search:` or `purchase:`. **Servers** shows the servers your project has now, then every type Hetzner offers, filtered with selectors and stepped sliders.
 
 ## Limits and advice
 

@@ -36,7 +36,7 @@ suite("what the form offers", () => {
     expect(found[1]).toMatchObject({ price: "0", locations: [] });
   });
 
-  it("reads the project with four listings and nothing else", async () => {
+  it("reads the project with five listings and nothing else", async () => {
     const fake = cloud({ cx43: ["nbg1"], servers: ["marker", "db-1"] });
     fake.sshKeys = ["deploy-key", "laptop"];
     const project = await readProject(new Hetzner(CONFIG.token, fake.transport));
@@ -49,14 +49,20 @@ suite("what the form offers", () => {
       images: ["debian-13", "ubuntu-24.04"],
       sshKeys: ["deploy-key", "laptop"],
       servers: ["marker", "db-1"],
+      places: [
+        { name: "nbg1", city: "Nuremberg", country: "DE", zone: "eu-central" },
+        { name: "fsn1", city: "Falkenstein", country: "DE", zone: "eu-central" },
+        { name: "hel1", city: "Helsinki", country: "FI", zone: "eu-central" },
+      ],
     });
     expect(fake.requests.map(([method, path]) => `${method} ${path}`)).toEqual([
       "GET /server_types",
       "GET /ssh_keys",
       "GET /servers",
       "GET /images",
+      "GET /locations",
     ]);
-    expect(fake.seen.at(-1)?.url).toContain("type=system&status=available&per_page=50&page=1");
+    expect(fake.seen.at(-2)?.url).toContain("type=system&status=available&per_page=50&page=1");
   });
 
   it("follows the pages of a listing, and gives up instead of showing a part of it", async () => {

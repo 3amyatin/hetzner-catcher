@@ -439,13 +439,13 @@ function unique(values: string[]): boolean {
   return new Set(values).size === values.length;
 }
 
-/**
- * Read every setting from the stored record. Returns the configuration, or the list of
- * problems naming the settings and never a value.
- */
-export function loadConfig(environment: Record<string, unknown>): { config: Config } | { errors: string[] } {
-  const errors: string[] = [];
-  const values: Partial<Record<Setting, string>> = {};
+type Values = Partial<Record<Setting, string>>;
+type Required = (setting: Setting, valid: (value: string) => boolean, rule: string) => string;
+type Bad = (setting: Setting, rule: string) => void;
+
+/** The known settings of a record, trimmed. Unknown and non-text settings go to `errors`. */
+function readValues(environment: Record<string, unknown>, errors: string[]): Values {
+  const values: Values = {};
   for (const [key, value] of Object.entries(environment)) {
     if (!key.startsWith(PREFIX)) continue;
     const setting = key.slice(PREFIX.length) as Setting;
@@ -459,26 +459,30 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
       values[setting] = value.trim();
     }
   }
+  return values;
+}
 
-  const bad = (setting: Setting, rule: string): void => {
+function checks(values: Values, errors: string[]): { bad: Bad; required: Required } {
+  const bad: Bad = (setting, rule) => {
     errors.push(`${PREFIX}${setting} ${rule}`);
   };
-  const required = (setting: Setting, valid: (value: string) => boolean, rule: string): string => {
+  const required: Required = (setting, valid, rule) => {
     const value = values[setting];
     if (value === undefined) bad(setting, "is missing");
     else if (!valid(value)) bad(setting, rule);
     return value ?? "";
   };
-  const printable = (value: string): boolean => PRINTABLE.test(value);
+  return { bad, required };
+}
 
-  // A line break inside a secret would end up in an HTTP header or URL and in an error text.
-  const token = required("HCLOUD_TOKEN", printable, "has whitespace or control characters");
+/** The notification channel. Only the settings of the chosen channel are read. */
+function readNotify(values: Values, bad: Bad, required: Required): Notify {
+  const printable = (value: string): boolean => PRINTABLE.test(value);
   const channel = required(
     "NOTIFY",
     (value) => (CHANNELS as readonly string[]).includes(value),
     `is not one of ${CHANNELS.join(", ")}`,
   ) as Notify["channel"];
-  // Only the settings of the chosen channel are read.
   let notify: Notify = { channel: "none" };
   if (channel === "telegram") {
     notify = {
@@ -513,6 +517,31 @@ export function loadConfig(environment: Record<string, unknown>): { config: Conf
       to: required("EMAIL_TO", address, "is not an e-mail address"),
     };
   }
+  return notify;
+}
+
+/** The channel of a record alone: it can change while a search runs, the other settings stay. */
+export function loadNotify(environment: Record<string, unknown>): { notify: Notify } | { errors: string[] } {
+  const errors: string[] = [];
+  const values = readValues(environment, errors);
+  const { bad, required } = checks(values, errors);
+  const notify = readNotify(values, bad, required);
+  return errors.length ? { errors } : { notify };
+}
+
+/**
+ * Read every setting from the stored record. Returns the configuration, or the list of
+ * problems naming the settings and never a value.
+ */
+export function loadConfig(environment: Record<string, unknown>): { config: Config } | { errors: string[] } {
+  const errors: string[] = [];
+  const values = readValues(environment, errors);
+  const { bad, required } = checks(values, errors);
+  const printable = (value: string): boolean => PRINTABLE.test(value);
+
+  // A line break inside a secret would end up in an HTTP header or URL and in an error text.
+  const token = required("HCLOUD_TOKEN", printable, "has whitespace or control characters");
+  const notify = readNotify(values, bad, required);
   const name = required(
     "NAME",
     (value) => HOSTNAME.test(value) && value !== REHEARSAL_NAME,

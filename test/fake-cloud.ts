@@ -4,9 +4,9 @@ export const LOCATIONS = ["nbg1", "fsn1", "hel1"];
 export const OURS = { "managed-by": "hetzner-catcher" };
 /** The locations as GET /locations describes them. */
 export const PLACES: Json[] = [
-  { name: "nbg1", city: "Nuremberg", country: "DE" },
-  { name: "fsn1", city: "Falkenstein", country: "DE" },
-  { name: "hel1", city: "Helsinki", country: "FI" },
+  { name: "nbg1", city: "Nuremberg", country: "DE", network_zone: "eu-central" },
+  { name: "fsn1", city: "Falkenstein", country: "DE", network_zone: "eu-central" },
+  { name: "hel1", city: "Helsinki", country: "FI", network_zone: "eu-central" },
 ];
 
 export function serverType(

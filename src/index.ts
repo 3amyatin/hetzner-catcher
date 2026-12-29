@@ -8,13 +8,20 @@ import {
   keyPage,
   lockedPage,
   loginPage,
+  notifyPage,
+  type Progress,
+  progress,
   readFilter,
   serversPage,
+  startPage,
   statusPage,
+  stepPage,
+  testPage,
   tokenPage,
+  WIZARD,
 } from "./page";
 import { runtime } from "./runtime";
-import type { Form } from "./wizard";
+import { type Form, ranked, reorder } from "./wizard";
 
 export { Catcher };
 
@@ -60,47 +67,112 @@ function cookieValue(request: Request, name: string): string | undefined {
     ?.slice(name.length + 1);
 }
 
-/** The setup pages. While the catcher runs they all answer "Pause first", and nothing is read from Hetzner. */
+async function formOf(request: Request): Promise<Form> {
+  const fields = new Map<string, string[]>();
+  for (const [name, value] of await request.formData()) {
+    if (typeof value !== "string") continue;
+    const values = fields.get(name) ?? [];
+    values.push(value);
+    fields.set(name, values);
+  }
+  return Object.fromEntries(fields);
+}
+
+/** Where Back and Next of a step lead. */
+function went(form: Form, back: string, next: string): string {
+  return form.go?.[0] === "back" ? back : next;
+}
+
+/**
+ * The setup pages: the wizard, one step per page, and all settings on one page. While the
+ * catcher runs they answer "Pause first", and nothing is read from Hetzner; only the
+ * notification step and the test stay open.
+ */
 async function setup(
   request: Request,
   lang: Lang,
   path: string,
   catcher: DurableObjectStub<Catcher>,
+  zone: string | undefined,
 ): Promise<Response> {
   const post = request.method === "POST";
-  const view = await catcher.view();
+  let view = await catcher.view();
+  let stored = await catcher.known();
+  const done = (): Progress => progress(stored.values, stored.secrets, view);
+  let notice: Answer | undefined;
+
+  if (path === "/setup/notify") {
+    if (post) {
+      const form = await formOf(request);
+      notice = await catcher.saveNotify(form);
+      if (notice.ok && !form.find && form.go) return redirect({}, went(form, "/setup/step/4", "/setup/step/6"));
+      view = await catcher.view();
+      stored = await catcher.known();
+    }
+    return html(200, notifyPage(lang, stored, done(), running(view.state), notice));
+  }
+  if (path === "/setup/step/7") {
+    if (post) {
+      notice = await catcher.preflight();
+      view = await catcher.view();
+    }
+    return html(200, testPage(lang, view, done(), notice));
+  }
+  if (path === "/setup/step/8" && !post) return html(200, startPage(lang, view, done()));
   if (running(view.state)) return html(409, lockedPage(lang));
+  if (path === "/setup/steps" && !post) {
+    const open = done().findIndex((finished, index) => index > 0 && !finished);
+    const [, href] = WIZARD[open < 0 ? 1 : open] as [unknown, string];
+    return redirect({}, stored.secrets.includes("HCLOUD_TOKEN") ? href : "/setup/token");
+  }
   if (post && path === "/setup/delete") {
     const answer = await catcher.deleteSettings();
     return html(200, statusPage(lang, await catcher.view(), answer));
   }
   const saved = view.settings.present;
-  if (!post && path === "/setup/token") return html(200, tokenPage(lang, saved));
-  let notice: Answer | undefined;
+  if (!post && path === "/setup/token") return html(200, tokenPage(lang, saved, done()));
+  let step: 2 | 3 | 4 | 6 | undefined;
+  const numbered = /^\/setup\/step\/([2346])$/.exec(path);
+  if (numbered) step = Number(numbered[1]) as 2 | 3 | 4 | 6;
   if (post && path === "/setup/token") {
     const token = (await request.formData()).get("token");
     notice = await catcher.setupToken(typeof token === "string" ? token : "");
-    if (!notice.ok) return html(200, tokenPage(lang, saved, notice));
+    if (!notice.ok) return html(200, tokenPage(lang, saved, done(), notice));
+    step = 2;
   } else if (post && path === "/setup") {
-    const fields = new Map<string, string[]>();
-    for (const [name, value] of await request.formData()) {
-      if (typeof value !== "string") continue;
-      const values = fields.get(name) ?? [];
-      values.push(value);
-      fields.set(name, values);
-    }
-    const form: Form = Object.fromEntries(fields);
+    const form = await formOf(request);
     notice = await catcher.saveSetup(form);
     if (notice.ok && !form.find) return html(200, statusPage(lang, await catcher.view(), notice));
-  } else if (post || path !== "/setup") {
+  } else if (post && step) {
+    const form = await formOf(request);
+    const press = form.press?.[0];
+    if (step === 3 && press) {
+      // A button of the location list: the order changes, and the same step shows again.
+      const data = await catcher.setup();
+      const order = reorder(ranked(form, "location"), press, data.step === "form" ? data.project.locations : []);
+      const moved: Form = Object.fromEntries(order.map((name, index) => [`location:${name}`, [String(index + 1)]]));
+      // Every press saves; only a refusal is worth a notice, the list itself shows the change.
+      const saved = await catcher.saveStep(3, moved);
+      notice = saved.ok ? undefined : saved;
+    } else {
+      notice = await catcher.saveStep(step, form);
+      if (notice.ok)
+        return redirect(
+          {},
+          went(form, step === 2 ? "/setup/token" : (WIZARD[step - 2]?.[1] as string), WIZARD[step]?.[1] as string),
+        );
+    }
+  } else if (post || (path !== "/setup" && !step)) {
     return text(404, "not found");
   }
   const data = await catcher.setup();
   if (data.step === "locked") return html(409, lockedPage(lang));
   if (data.step === "failed") return html(502, failedPage(lang, data.say));
-  if (data.step === "token") return html(200, tokenPage(lang, saved, data.notice ?? notice));
-  const zone = (request.cf as { timezone?: unknown } | undefined)?.timezone;
-  return html(200, formPage(lang, { ...data, zone: typeof zone === "string" ? zone : undefined }, notice));
+  view = await catcher.view();
+  stored = await catcher.known();
+  if (data.step === "token") return html(200, tokenPage(lang, saved, done(), data.notice ?? notice));
+  const form = { ...data, zone };
+  return html(200, step ? stepPage(lang, step, form, done(), notice) : formPage(lang, form, notice));
 }
 
 /** The server list, and its buttons that put a type on the catch list or take it off. */
@@ -208,8 +280,10 @@ export default {
       const { state, alarmAt, now, settings: stored } = await catcher.view();
       return Response.json({ state, alarmAt, now, setUp: stored.present, errors: stored.errors }, { headers: HEADERS });
     }
-    if (url.pathname === "/setup" || url.pathname.startsWith("/setup/"))
-      return setup(request, lang, url.pathname, catcher);
+    if (url.pathname === "/setup" || url.pathname.startsWith("/setup/")) {
+      const zone = (request.cf as { timezone?: unknown } | undefined)?.timezone;
+      return setup(request, lang, url.pathname, catcher, typeof zone === "string" ? zone : undefined);
+    }
     const action = ACTIONS.find((name) => post && url.pathname === `/${name}`);
     if (!action) return text(404, "not found");
     const confirmed = !CONFIRMED.includes(action) || (await request.formData()).get("confirm") === "yes";

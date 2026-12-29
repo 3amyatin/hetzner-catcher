@@ -16,10 +16,12 @@ import {
   Hetzner,
   httpSend,
   type Job,
+  type Json,
   lastOccurrence,
   leftovers,
   listAll,
   loadConfig,
+  loadNotify,
   Notifier,
   newRehearsal,
   type Offer,
@@ -44,13 +46,17 @@ import {
   type Kind,
   kinds,
   LIST_PAGES,
+  NOTIFY_SETTINGS,
   nextName,
   offers,
+  only,
   type Project,
   type Row,
   readProject,
   SECRETS,
   type Settings,
+  STEP_SETTINGS,
+  type Step,
   telegramChat,
   toRecord,
 } from "./wizard";
@@ -84,14 +90,34 @@ export interface State {
   report?: { title: string; at: number; passed: boolean; lines: string[] };
 }
 
+/** A log line belongs to a search (checks, polls, stock) or to a purchase (orders, the new server, the paid test). */
+export type LogKind = "search" | "purchase";
+
 export interface LogEntry {
   at: number;
   line: string;
 }
 
+/** A server the Hetzner project holds now, as the server list shows it. */
+export interface Owned {
+  name: string;
+  type: string;
+  location: string;
+  city: string;
+  status: string;
+  ipv4: string;
+  /** Net monthly price of its type in its location, or empty when Hetzner does not say. */
+  monthly: string;
+  /** ISO time of creation, or empty. */
+  created: string;
+}
+
 export interface View {
   state: State;
+  /** The lines of the searches, newest first. */
   events: LogEntry[];
+  /** The lines of the purchases and paid test orders, newest first. */
+  purchases: LogEntry[];
   alarmAt: number | null;
   now: number;
   /** The settings as a page may know them: whether they exist, what is wrong, and no secret. */
@@ -122,7 +148,15 @@ export interface Run {
 export type Servers =
   | { step: "token" }
   | { step: "failed"; say: Phrase[] }
-  | { step: "list"; rows: Row[]; currency: string; wanted: { name: string; cap: string }[]; locked: boolean };
+  | {
+      step: "list";
+      rows: Row[];
+      currency: string;
+      wanted: { name: string; cap: string }[];
+      locked: boolean;
+      /** The servers of the project now, or why they could not be read. */
+      owned: Owned[] | { say: Phrase[] };
+    };
 
 /** What the setup pages need. `token` asks for the Hetzner token; `form` carries the lists. */
 export type Setup =
@@ -150,6 +184,11 @@ export function running(state: State): boolean {
 
 const EVENTS_KEPT = 200;
 const EVENTS_SHOWN = 60;
+const PURCHASES_SHOWN = 40;
+/** Lines that a poll writes about an order and the purchase, and the purchase settled. */
+const PURCHASE_LINE =
+  /^(order |bought |the purchase |lookup after the error|action check|rehearsal|Hetzner token deleted)/;
+const ORDER_RUNNING: Key = "An order is running; try again in a minute.";
 const PICTURE_EVERY = 3_600_000;
 const HOUR = 3_600_000;
 const RUNS_SHOWN = 100;
@@ -186,6 +225,54 @@ function wantedTypes(record: Settings): { name: string; cap: string }[] {
     .map(([name, cap]) => ({ name: name as string, cap: cap ?? "" }));
 }
 
+/** What a page may know of the stored settings: the values, the names of the secrets, a proposed ntfy topic. */
+export interface Known {
+  values: Record<string, string>;
+  secrets: string[];
+  topic?: string;
+}
+
+function known(record: Settings): Known {
+  const values: Record<string, string> = {};
+  const secrets: string[] = [];
+  for (const [key, value] of Object.entries(record)) {
+    const setting = key.slice(PREFIX.length);
+    if (SECRETS.includes(setting)) secrets.push(setting);
+    else values[setting] = value;
+  }
+  const random = crypto.getRandomValues(new Uint8Array(20));
+  const topic = secrets.includes("NTFY_URL")
+    ? undefined
+    : `https://ntfy.sh/hetzner-catcher-${[...random].map((byte) => LETTERS[byte % LETTERS.length]).join("")}`;
+  return { values, secrets, topic };
+}
+
+/** The servers of a listing, newest first, with the price of their type in their location. */
+function ownedServers(servers: Json[], places: Json[]): Owned[] {
+  const text = (value: unknown): string =>
+    typeof value === "string" || typeof value === "number" ? String(value) : "";
+  const cities = new Map(places.map((place) => [text(place.name), text(place.city)]));
+  return servers
+    .map((server): Owned => {
+      const kind = (server.server_type ?? {}) as Json;
+      const location = text((server.location as Json | undefined)?.name);
+      const prices = (Array.isArray(kind.prices) ? kind.prices : []) as Json[];
+      const price = prices.find((entry) => entry.location === location);
+      const net = (server.public_net ?? {}) as Json;
+      return {
+        name: text(server.name),
+        type: text(kind.name),
+        location,
+        city: cities.get(location) ?? "",
+        status: text(server.status),
+        ipv4: text((net.ipv4 as Json | undefined)?.ip),
+        monthly: text((price?.price_monthly as Json | undefined)?.net),
+        created: text(server.created),
+      };
+    })
+    .sort((left, right) => right.created.localeCompare(left.created) || left.name.localeCompare(right.name));
+}
+
 /**
  * The one catcher of a deployment. It keeps the state, and it is its own scheduler: every
  * alarm does one small piece of work and sets the next alarm.
@@ -198,6 +285,12 @@ export class Catcher extends DurableObject<Env> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, line TEXT NOT NULL)",
     );
+    // The kind and the search of a line came later: older lines have neither.
+    const columns = ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(events)").toArray();
+    if (!columns.some((column) => column.name === "kind")) {
+      ctx.storage.sql.exec("ALTER TABLE events ADD COLUMN kind TEXT");
+      ctx.storage.sql.exec("ALTER TABLE events ADD COLUMN run INTEGER");
+    }
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS runs (run INTEGER PRIMARY KEY, armed_at INTEGER NOT NULL, ended_at INTEGER, " +
         "wanted TEXT NOT NULL, polls INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL, detail TEXT)",
@@ -254,12 +347,19 @@ export class Catcher extends DurableObject<Env> {
     }
   }
 
+  /** Every line says what it belongs to, in the storage and in the Worker log. */
   #log = (line: string): void => {
-    console.log(line);
-    const { id } = this.ctx.storage.sql
-      .exec<{ id: number }>("INSERT INTO events (at, line) VALUES (?, ?) RETURNING id", runtime.now(), line)
-      .one();
-    this.ctx.storage.sql.exec("DELETE FROM events WHERE id <= ?", id - EVENTS_KEPT);
+    const state = this.#state();
+    const kind: LogKind = state.job || state.follow || PURCHASE_LINE.test(line) ? "purchase" : "search";
+    console.log(`${kind}: ${line}`);
+    const sql = this.ctx.storage.sql;
+    sql.exec("INSERT INTO events (at, line, kind, run) VALUES (?, ?, ?, ?)", runtime.now(), line, kind, state.run);
+    // Each kind keeps its own last lines, so polls never push a purchase out.
+    const same = kind === "purchase" ? "kind = 'purchase'" : "kind IS NOT 'purchase'";
+    sql.exec(
+      `DELETE FROM events WHERE ${same} AND id NOT IN (SELECT id FROM events WHERE ${same} ORDER BY id DESC LIMIT ?)`,
+      EVENTS_KEPT,
+    );
   };
 
   /** The one place the settings live. Nothing else in the storage holds a secret. */
@@ -282,12 +382,29 @@ export class Catcher extends DurableObject<Env> {
   }
 
   /** Store the settings, forget what was checked against the old ones, and tell the old channel of a change. */
-  async #store(next: Settings, before: Config | undefined): Promise<Phrase[]> {
+  async #store(next: Settings, before: Config | undefined, notifyOnly = false): Promise<Phrase[]> {
     const text = (record: Settings = {}): string => JSON.stringify(Object.entries(record).sort());
     const changed = text(next) !== text(this.#record());
-    this.ctx.storage.kv.put("settings", next);
-    this.#forgetChecks();
-    this.#log(changed ? "settings saved" : "settings saved, unchanged");
+    if (notifyOnly) {
+      // Only the channel changed, and it has just taken a test message: what was checked still
+      // holds, so a running search is not checked again.
+      const old = before ? await fingerprint(before) : undefined;
+      const loaded = loadConfig(next);
+      const mark = "config" in loaded ? await fingerprint(loaded.config) : undefined;
+      this.ctx.storage.kv.put("settings", next);
+      this.#change((state) => {
+        if (old !== undefined && state.verified === old) state.verified = mark;
+      });
+      this.#log(
+        changed
+          ? `notification channel saved: ${next[`${PREFIX}NOTIFY`] ?? "none"}`
+          : "notification channel saved, unchanged",
+      );
+    } else {
+      this.ctx.storage.kv.put("settings", next);
+      this.#forgetChecks();
+      this.#log(changed ? "settings saved" : "settings saved, unchanged");
+    }
     if (!changed || !before || before.notify.channel === "none") return [];
     // One attempt: it is a warning for the owner in case somebody else holds the admin key.
     const notifier = new Notifier(before.notify, httpSend(runtime.fetch), runtime.sleep, this.#log);
@@ -338,9 +455,15 @@ export class Catcher extends DurableObject<Env> {
   // What the operator can ask for
 
   async view(): Promise<View> {
-    const events = this.ctx.storage.sql
-      .exec<{ at: number; line: string }>("SELECT at, line FROM events ORDER BY id DESC LIMIT ?", EVENTS_SHOWN)
-      .toArray();
+    const lines = (where: string, limit: number): LogEntry[] =>
+      this.ctx.storage.sql
+        .exec<{ at: number; line: string }>(
+          `SELECT at, line FROM events WHERE ${where} ORDER BY id DESC LIMIT ?`,
+          limit,
+        )
+        .toArray();
+    const events = lines("kind IS NOT 'purchase'", EVENTS_SHOWN);
+    const purchases = lines("kind = 'purchase'", PURCHASES_SHOWN);
     const state = this.#state();
     // A digest of the settings, secrets included: nobody outside needs it.
     delete state.verified;
@@ -349,7 +472,7 @@ export class Catcher extends DurableObject<Env> {
       "config" in loaded
         ? { present: true, errors: [], shown: show(loaded.config) }
         : { present: loaded.present, errors: loaded.errors };
-    return { state, events, alarmAt: await this.ctx.storage.getAlarm(), now: runtime.now(), settings };
+    return { state, events, purchases, alarmAt: await this.ctx.storage.getAlarm(), now: runtime.now(), settings };
   }
 
   // -------------------------------------------------------------------------------------------
@@ -394,6 +517,11 @@ export class Catcher extends DurableObject<Env> {
     );
   }
 
+  /** What is stored, without a secret: for the steps that read nothing from Hetzner. Works while watching. */
+  async known(): Promise<Known> {
+    return known(this.#record() ?? {});
+  }
+
   /** Step two: the lists of the project, and what is stored. */
   async setup(): Promise<Setup> {
     if (running(this.#state())) return { step: "locked" };
@@ -417,17 +545,7 @@ export class Catcher extends DurableObject<Env> {
         say: [phrase("The project could not be read from Hetzner: {why}. Nothing was changed.", { why })],
       };
     }
-    const values: Record<string, string> = {};
-    const secrets: string[] = [];
-    for (const [key, value] of Object.entries(record)) {
-      const setting = key.slice(PREFIX.length);
-      if (SECRETS.includes(setting)) secrets.push(setting);
-      else values[setting] = value;
-    }
-    const random = crypto.getRandomValues(new Uint8Array(20));
-    const topic = secrets.includes("NTFY_URL")
-      ? undefined
-      : `https://ntfy.sh/hetzner-catcher-${[...random].map((byte) => LETTERS[byte % LETTERS.length]).join("")}`;
+    const { values, secrets, topic } = known(record);
     // Before the form was saved once, only the token and the currency are stored: nothing to complain about yet.
     const loaded = Object.keys(record).length > 2 ? loadConfig(record) : { errors: [] };
     return { step: "form", project, values, secrets, topic, errors: "errors" in loaded ? loaded.errors : [] };
@@ -464,6 +582,76 @@ export class Catcher extends DurableObject<Env> {
     return "config" in loadConfig(next)
       ? answer(true, phrase("Settings saved."), ...told)
       : answer(false, phrase("Saved, but the settings are not usable yet."), ...told);
+  }
+
+  /**
+   * One step of the wizard: only the settings of that step change, the others stay as stored.
+   * The notification step has its own method, because it may also change while watching.
+   */
+  async saveStep(step: Step, form: Form): Promise<Answer> {
+    if (running(this.#state())) return refuse(LOCKED);
+    const stored = this.#record();
+    if (!stored?.[TOKEN]) return refuse("Enter the Hetzner API token first.");
+    const settings = STEP_SETTINGS[step];
+    const next = only(stored, toRecord(form, stored), settings);
+    const told = await this.#store(next, this.#config());
+    // Kept as typed, so the step shows it again; the wizard goes on only once its own part is usable.
+    const loaded = loadConfig(next);
+    const own =
+      "errors" in loaded ? loaded.errors.filter((error) => settings.some((name) => error.includes(PREFIX + name))) : [];
+    return own.length
+      ? answer(false, phrase("Saved, but this step is not complete: {errors}.", { errors: own.join("; ") }), ...told)
+      : answer(true, phrase("Saved."), ...told);
+  }
+
+  /**
+   * The notification channel alone. It may change while a search runs, though not while an
+   * order is followed: the new channel takes one test message first, and nothing changes when
+   * it fails, so a search never goes on with a channel that does not reach the owner.
+   */
+  async saveNotify(form: Form): Promise<Answer> {
+    const ordering = (): boolean => {
+      const state = this.#state();
+      return Boolean(state.job || state.follow);
+    };
+    if (ordering()) return refuse(ORDER_RUNNING);
+    const draft = (): Settings | undefined => {
+      const stored = this.#record();
+      return stored?.[TOKEN] ? only(stored, toRecord(form, stored), NOTIFY_SETTINGS) : undefined;
+    };
+    let next = draft();
+    if (!next) return refuse("Enter the Hetzner API token first.");
+    let chat: string | undefined;
+    const bot = next[`${PREFIX}TELEGRAM_BOT_TOKEN`];
+    if (form.find && bot) {
+      chat = await telegramChat(httpSend(runtime.fetch), bot);
+      if (!chat) {
+        return refuse("No message to your bot was found: send it one and try again, or type the chat id.");
+      }
+      next[`${PREFIX}TELEGRAM_CHAT_ID`] = chat;
+    }
+    const loaded = loadNotify(next);
+    if ("errors" in loaded) {
+      return refuse("The notification settings are not complete: {errors}.", { errors: loaded.errors.join("; ") });
+    }
+    const channel = loaded.notify.channel;
+    if (channel !== "none") {
+      const notifier = new Notifier(loaded.notify, httpSend(runtime.fetch), runtime.sleep, this.#log);
+      if (!(await notifier.send("hetzner-catcher: test message. Notifications arrive here from now on.", 1))) {
+        return refuse("The test message could not be sent by {channel}; nothing was changed.", { channel });
+      }
+    }
+    // The channel was asked meanwhile, and the object served other requests: look again.
+    if (ordering()) return refuse(ORDER_RUNNING);
+    next = draft();
+    if (!next) return refuse("Enter the Hetzner API token first.");
+    if (chat) next[`${PREFIX}TELEGRAM_CHAT_ID`] = chat;
+    const told = await this.#store(next, this.#config(), true);
+    const sent =
+      channel === "none"
+        ? phrase("Saved. Nothing is sent from now on.")
+        : phrase("Saved. A test message was sent by {channel}.", { channel });
+    return answer(true, sent, ...told);
   }
 
   /** The searches, newest first. */
@@ -504,9 +692,10 @@ export class Catcher extends DurableObject<Env> {
     if (!record || !token) return { step: "token" };
     const api = new Hetzner(token, httpSend(runtime.fetch));
     let rows: Row[];
+    let places: Json[];
     try {
       const types = await listAll(api, "/server_types", "server_types", {}, LIST_PAGES);
-      const places = await listAll(api, "/locations", "locations", {}, LIST_PAGES);
+      places = await listAll(api, "/locations", "locations", {}, LIST_PAGES);
       rows = offers(types, places);
     } catch (error) {
       if (error instanceof ApiError) {
@@ -519,12 +708,25 @@ export class Catcher extends DurableObject<Env> {
       const why = error instanceof Transient ? error.message : `unexpected ${errorName(error)}`;
       return { step: "failed", say: [phrase("The server list could not be read from Hetzner: {why}.", { why })] };
     }
+    let owned: Owned[] | { say: Phrase[] };
+    try {
+      owned = ownedServers(await listAll(api, "/servers", "servers", {}, LIST_PAGES), places);
+    } catch (error) {
+      const why =
+        error instanceof ApiError
+          ? `${error.status} ${error.code}`
+          : error instanceof Transient
+            ? error.message
+            : `unexpected ${errorName(error)}`;
+      owned = { say: [phrase("Your servers could not be read from Hetzner: {why}.", { why })] };
+    }
     return {
       step: "list",
       rows,
       currency: record[CURRENCY] ?? "",
       wanted: wantedTypes(record),
       locked: running(this.#state()),
+      owned,
     };
   }
 

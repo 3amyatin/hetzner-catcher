@@ -9,7 +9,7 @@ The good Hetzner Cloud server types sell out and come back for a few minutes at 
 - **Free.** It runs on the free plan of Cloudflare Workers. No server of your own, nothing to keep running.
 - **Quick.** It looks every 15 seconds, also at 4 a.m.
 - **Careful.** One server, not two. Never above your limit. Nothing happens before you press Start watching.
-- **Plain.** Pages in English, German and Russian, a list of every server type with its price to pick from, and a history of every search.
+- **Plain.** Pages in English, German and Russian, a step-by-step setup, the servers you have and every server type with its price to pick from, and a history that keeps bought servers apart from searches.
 
 It does not: buy more than one server per search, retry an order, watch another cloud than Hetzner Cloud, or promise that Hetzner has stock.
 
@@ -39,7 +39,7 @@ No terminal? [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/butt
 
 Open the address that `wrangler deploy` or the Cloudflare dashboard shows, sign in with that password, and:
 
-1. Press **Set up**. Paste the Hetzner API token, then pick the server types with your price limits, the locations, the image, your SSH keys and how you want to be told. The lists and prices come from your Hetzner project, so you pick instead of typing. **Servers** shows every type in every location with its price; **Add to catch list** puts one on your list. It orders nothing.
+1. Press **Set up**. Eight short steps lead you through it, with links and a recommended choice on each: paste the Hetzner API token, then pick the server types with your price limits, your favourite locations in order, the image, your SSH keys and how you want to be told. The lists and prices come from your Hetzner project, so you pick instead of typing. **Servers** shows every type in every location with its price; **Add to catch list** puts one on your list. It orders nothing.
 2. Press **Test**. It checks your settings and sends a test message. It costs nothing.
 3. Tick the box, press **Start watching** and close the tab.
 4. Wait for the message with the address of your new server. The Hetzner token is then deleted; your other settings stay for the next search, which needs only a new token.

@@ -16,6 +16,7 @@ function render(state: Partial<State>, extra: Partial<View> = {}, settings = VAL
   const view: View = {
     state: { phase: "idle", run: 0, polls: 0, ...state },
     events: [],
+    purchases: [],
     alarmAt: null,
     now: NOW,
     settings,
@@ -63,7 +64,7 @@ suite("the status page", () => {
     expect(page).toContain("cax31 nbg1 25.00 EUR");
     expect(page).toContain("Pause first to change a limit.");
     expect(page).toContain('<li class="step now"><span>3</span>Watching</li>');
-    expect(render({ phase: "idle", picture })).toContain('<a class="btn" href="/setup">Change limit</a>');
+    expect(render({ phase: "idle", picture })).toContain('<a class="btn" href="/setup/step/2">Change limit</a>');
   });
 
   it("shows a failed check", () => {
@@ -129,14 +130,14 @@ suite("the status page", () => {
     const idle = render({}, {}, INVALID);
     expect(idle).toContain("Finish the settings");
     expect(idle).toContain("HETZNER_CATCHER_NAME is missing");
-    expect(idle).toContain('<a class="btn main" href="/setup">Continue the settings</a>');
+    expect(idle).toContain('<a class="btn main" href="/setup/steps">Continue the settings</a>');
     expect(idle).not.toContain('class="type"');
   });
 
   it("leads into the setup while nothing runs", () => {
     const fresh = render({}, {}, { present: false, errors: [] });
     expect(fresh).toContain("Set up what to buy");
-    expect(fresh).toContain('<a class="btn main" href="/setup">Set up</a>');
+    expect(fresh).toContain('<a class="btn main" href="/setup/steps">Set up</a>');
     expect(fresh).not.toContain('action="/arm"');
     expect(fresh).toContain('<li class="step now"><span>1</span>Settings</li>');
     const left = render({}, {}, { present: false, errors: ["HETZNER_CATCHER_NAME is still set on the Worker"] });
@@ -217,10 +218,18 @@ suite("the history page", () => {
     const page = historyPage("en", runs, NOW);
     expect(page).toContain('<span class="tag now">watching</span>');
     expect(page).toContain("10 min");
-    expect(page).toContain("target: cx43 in fsn1, 15.99 EUR per month, IPv4 203.0.113.7");
     expect(page).toContain("24.2 h");
     expect(page).toContain("&#60;i&#62;gone&#60;/i&#62;");
-    expect(page.indexOf("cx33")).toBeLessThan(page.indexOf("cx43"));
+    // Bought servers first, apart from the searches; a bought search links to its server.
+    const [bought, searches] = page.split("<h2>Searches</h2>") as [string, string];
+    expect(bought).toContain("<h2>Bought servers</h2>");
+    expect(bought).toContain('id="bought-2"');
+    expect(bought).toMatch(/target.*cx43.*fsn1.*15\.99.*EUR.*203\.0\.113\.7/s);
+    expect(bought).not.toContain("cx33");
+    expect(bought).not.toContain("gone");
+    expect(searches).toContain('<a href="#bought-2">target: cx43 in fsn1</a>');
+    expect(searches.indexOf("cx33")).toBeLessThan(searches.indexOf("cx43"));
+    expect(historyPage("en", runs.slice(0, 1), NOW)).toContain("No server bought by the catcher yet.");
     expect(historyPage("ru", [], NOW)).toContain("Поисков ещё не было.");
     expect(historyPage("de", [{ ...runs[0], armedAt: NOW - 200_000_000 } as Run], NOW)).toContain("2 Tage");
   });
@@ -237,7 +246,15 @@ suite("the server list", () => {
   const list = (change: Partial<Servers & { step: "list" }> = {}, query = ""): string =>
     serversPage(
       "en",
-      { step: "list", rows, currency: "EUR", wanted: [{ name: "cx23", cap: "5.00" }], locked: false, ...change },
+      {
+        step: "list",
+        rows,
+        currency: "EUR",
+        wanted: [{ name: "cx23", cap: "5.00" }],
+        locked: false,
+        owned: [],
+        ...change,
+      },
       readFilter(new URLSearchParams(query)),
       query,
     );

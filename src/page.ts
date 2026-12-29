@@ -1,7 +1,7 @@
-import { money, type Shown } from "./catcher";
+import { money, type Result, type Shown } from "./catcher";
 import { type Key, LANGS, type Lang, type Phrase, t } from "./i18n";
-import { type Answer, type Run, running, type Servers, type Setup, type View } from "./object";
-import { capFor, LINKS, type Row } from "./wizard";
+import { type Answer, type Owned, type Run, running, type Servers, type Setup, type View } from "./object";
+import { capFor, LINKS, type Place, type Row, recommendedImage, zonesFor } from "./wizard";
 
 /** Everything on the pages is server-rendered text. Every value goes through this. */
 function esc(value: unknown): string {
@@ -66,6 +66,7 @@ padding:10px 18px;border-radius:10px;text-decoration:none;cursor:pointer;text-al
 .btn[disabled]{opacity:.55;cursor:not-allowed}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .go{display:grid;gap:8px;justify-items:end}.go label{font-size:13px;color:var(--muted);max-width:30ch;display:flex;gap:6px;text-align:left}
+.start .go{justify-items:start;margin:18px 0}.start .go label{max-width:52ch}
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px;grid-column:1/-1;list-style:none;padding:0}
 .step{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--muted)}
 .step span{width:26px;height:26px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--off-soft)}
@@ -99,6 +100,18 @@ dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
 .log li{display:grid;grid-template-columns:max-content 1fr;gap:12px;padding:3px 0;border-top:1px solid var(--line)}
 pre{margin:0;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .fail{color:var(--bad)}
+.log-title{font-size:14px;margin:18px 0 0}
+.steps.wizard{grid-template-columns:repeat(8,1fr);margin-top:18px}
+.steps.wizard a{display:flex;gap:8px;align-items:center;color:inherit;text-decoration:none;font-size:13px}
+.step-title{font-size:24px;margin:0 0 8px;letter-spacing:-.01em}
+.lead{color:var(--muted);margin:0 0 18px;max-width:62ch}
+.steer{justify-content:space-between;margin-top:22px;border-top:1px solid var(--line);padding-top:16px}
+.fav{list-style:none;margin:0 0 8px;padding:0;max-width:560px}
+.fav li{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+.fav .rank{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--brand);color:var(--brand-ink);flex:none}
+.fav .moves{margin-left:auto;display:flex;gap:6px}
+.bought{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.bought .type:target{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -106,14 +119,26 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
 tr:last-child td{border-bottom:0}
 td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .tag{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.mono .tag{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin-left:6px}
 .tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.off{background:var(--off-soft);color:var(--off)}
 .tag.now{background:var(--brand-soft);color:var(--brand)}.tag.bad{background:var(--bad-soft);color:var(--bad)}
 .tag.warn{background:var(--warn-soft);color:var(--warn)}
 tr.watched td:first-child{box-shadow:inset 3px 0 var(--brand)}
 tr.watched td:first-child .small{white-space:nowrap}
-.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
-.filters label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
-.filters label.box{flex-direction:row;align-items:center;gap:6px;padding-bottom:8px}
+.filters{display:grid;gap:14px}
+.pick-row{display:grid;grid-template-columns:170px 1fr;gap:6px 16px;align-items:center}
+.pick-row .label{font-size:13px;color:var(--muted)}.pick-row .label b{color:var(--ink)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg a,.switch{font-size:14px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);color:var(--ink);text-decoration:none;white-space:nowrap}
+.seg a.on,.switch.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+.track{display:flex;max-width:560px}
+.track a{flex:1;position:relative;padding-top:20px;text-align:center;font-size:12px;color:var(--muted);text-decoration:none;min-width:34px}
+.track a::before{content:"";position:absolute;top:7px;left:0;right:0;height:6px;background:var(--off-soft)}
+.track a:first-child::before{border-radius:3px 0 0 3px}.track a:last-child::before{border-radius:0 3px 3px 0}
+.track a.in::before{background:var(--brand)}
+.track a.on{color:var(--ink);font-weight:700}
+.track a.on::after{content:"";position:absolute;top:1px;left:50%;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--panel);border:3px solid var(--brand);box-sizing:border-box}
+.track a:hover::before{background:color-mix(in srgb,var(--brand) 45%,var(--off-soft))}
 input,select,textarea{font:inherit;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink)}
 input[type=checkbox],input[type=radio]{width:18px;height:18px;padding:0;accent-color:var(--brand);margin:2px 0 0;flex:none}
 input.num{width:96px}
@@ -129,7 +154,7 @@ table.pick th[scope=row]{text-transform:none;letter-spacing:0;font-size:15px;col
 .in-stock{color:var(--ok);font-weight:600}
 button.enter{position:absolute;left:-9999px}
 .center{max-width:440px;margin:8vh auto 0}
-@media (max-width:640px){.hero{grid-template-columns:1fr}.go{justify-items:start}.steps{grid-template-columns:1fr 1fr}h1.title{font-size:22px}nav{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto}.tools{margin-left:auto}nav a{padding:6px 10px;white-space:nowrap}}
+@media (max-width:640px){.pick-row{grid-template-columns:1fr}.steps.wizard{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}.go{justify-items:start}.steps{grid-template-columns:1fr 1fr}h1.title{font-size:22px}nav{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto}.tools{margin-left:auto}nav a{padding:6px 10px;white-space:nowrap}}
 `;
 
 type Tab = "status" | "servers" | "history" | "settings" | "none";
@@ -138,7 +163,7 @@ const TABS: [Tab, string, Key][] = [
   ["status", "/", "Status"],
   ["servers", "/servers", "Servers"],
   ["history", "/history", "History"],
-  ["settings", "/setup", "Settings"],
+  ["settings", "/setup/steps", "Settings"],
 ];
 
 const NAMES: Record<Lang, string> = { en: "EN", de: "DE", ru: "RU" };
@@ -302,7 +327,7 @@ function hero(lang: Lang, view: View): string {
       ? tx(lang, "Some settings are missing. Nothing can be watched before they are complete.")
       : tx(lang, "Choose server types, a price limit and where to be told. Nothing is ordered by that.");
     lead += errorList(view.settings.errors);
-    go = `<a class="btn main" href="/setup">${tx(lang, present ? "Continue the settings" : "Set up")}</a>`;
+    go = `<a class="btn main" href="/setup/steps">${tx(lang, present ? "Continue the settings" : "Set up")}</a>`;
     if (state.phase === "stopped") pill = "Stopped";
   } else {
     pill = state.phase === "stopped" ? "Stopped" : "Ready";
@@ -346,7 +371,7 @@ function overCap(lang: Lang, view: View, config: Shown): string {
     .join(", ");
   const change = running(view.state)
     ? `<span class="small">${tx(lang, "Pause first to change a limit.")}</span>`
-    : `<a class="btn" href="/setup">${tx(lang, "Change limit")}</a>`;
+    : `<a class="btn" href="/setup/step/2">${tx(lang, "Change limit")}</a>`;
   return (
     `<div class="alert" role="status"><p><strong>${tx(lang, "Available, but above your limit:")}</strong> ` +
     `<span class="mono">${esc(list)}</span></p>${change}</div>`
@@ -434,12 +459,16 @@ function technical(lang: Lang, view: View): string {
   const rows = shown
     ? `<dl lang="en">${shown.rows.map(({ name, value }) => `<dt>${esc(name)}</dt><dd class="mono">${esc(value)}</dd>`).join("")}</dl>`
     : errorList(errors);
-  const events = view.events.length
-    ? `<ol class="log" lang="en">${view.events.map((entry) => `<li><time>${clock(entry.at)}</time><span>${esc(entry.line)}</span></li>`).join("")}</ol>`
-    : `<p class="small">${tx(lang, "Nothing yet.")}</p>`;
+  const log = (title: Key, entries: View["events"]): string =>
+    `<h3 class="log-title">${tx(lang, title)}</h3>` +
+    (entries.length
+      ? `<ol class="log" lang="en">${entries.map((entry) => `<li><time>${clock(entry.at)}</time><span>${esc(entry.line)}</span></li>`).join("")}</ol>`
+      : `<p class="small">${tx(lang, "Nothing yet.")}</p>`);
   const live = running(view.state);
   return (
-    `<details class="card"><summary>${tx(lang, "Technical details")}</summary>${rows}${events}` +
+    `<details class="card"><summary>${tx(lang, "Technical details")}</summary>${rows}` +
+    log("Searches: checks and stock", view.events) +
+    log("Purchases: orders, new servers, paid test orders", view.purchases) +
     `<p class="small">${tx(lang, "Page made at {time}.", { time: clock(view.now) })}${live ? ` ${tx(lang, "It reloads every 5 seconds.")}` : ""}</p></details>`
   );
 }
@@ -473,19 +502,36 @@ function outcome(lang: Lang, run: Run): string {
   let detail = "";
   if (run.result) {
     const result = run.result;
-    detail = tx(lang, "{name}: {type} in {location}, {price} {currency} per month, IPv4 {ip}", {
+    detail = `<a href="#bought-${run.run}">${tx(lang, "{name}: {type} in {location}", {
       name: result.name,
       type: String(result.server_type),
       location: String(result.location),
-      price: result.price_monthly_net,
-      currency: result.currency,
-      ip: String(result.ipv4),
-    });
+    })}</a>`;
   } else if (run.reason) detail = `<span lang="en">${esc(run.reason)}</span>`;
   return `<span class="tag ${kind}">${tx(lang, label)}</span>${detail ? `<div class="small">${detail}</div>` : ""}`;
 }
 
 export function historyPage(lang: Lang, runs: Run[], now: number): string {
+  const bought = runs.filter((run) => run.outcome === "bought" && run.result);
+  const cards = bought
+    .map((run) => {
+      const result = run.result as Result;
+      return (
+        `<article class="type" id="bought-${run.run}"><div class="top"><span class="name mono">${esc(result.name)}</span>` +
+        `<span class="tag ok">${tx(lang, "bought")}</span></div>` +
+        `<p class="price"><b>${esc(String(result.server_type))}</b> · ${esc(String(result.location))} · <b>${money(result.price_monthly_net)}</b> ${esc(result.currency)} ${tx(lang, "per month")}</p>` +
+        `<dl><dt>IPv4</dt><dd class="mono">${esc(String(result.ipv4))}</dd><dt>IPv6</dt><dd class="mono">${esc(String(result.ipv6))}</dd>` +
+        `<dt>${tx(lang, "Bought")}</dt><dd>${clock(run.endedAt ?? run.armedAt)}</dd>` +
+        `<dt>${tx(lang, "Search")}</dt><dd>${tx(lang, "started {time}", { time: clock(run.armedAt) })}</dd></dl></article>`
+      );
+    })
+    .join("");
+  const boughtCard =
+    `<section class="card"><h2>${tx(lang, "Bought servers")}</h2>` +
+    (bought.length
+      ? `<div class="bought">${cards}</div>`
+      : `<p class="hint">${tx(lang, "No server bought by the catcher yet. Your other servers are on the Servers page.")}</p>`) +
+    `</section>`;
   const rows = runs
     .map((run) => {
       const wanted = run.wanted.map((entry) => `${entry.name} ≤ ${entry.cap}`).join(", ");
@@ -502,8 +548,9 @@ export function historyPage(lang: Lang, runs: Run[], now: number): string {
     : `<p class="hint">${tx(lang, "No search yet. Every time you start watching, a row appears here.")}</p>`;
   return page(
     { lang, title: "History", tab: "history", here: "/history" },
-    `<h1 class="title">${tx(lang, "History")}</h1><p class="sub">${tx(lang, "Every search and every server bought, newest first.")}</p>` +
-      `<section class="card">${table}</section>`,
+    `<h1 class="title">${tx(lang, "History")}</h1><p class="sub">${tx(lang, "The servers the catcher bought, and below them every search, newest first.")}</p>` +
+      boughtCard +
+      `<section class="card"><h2>${tx(lang, "Searches")}</h2>${table}</section>`,
   );
 }
 
@@ -573,72 +620,227 @@ export function applyFilter(rows: Row[], filter: Filter): Row[] {
   );
 }
 
-function choose(name: string, label: string, options: [string, string][], chosen: string): string {
-  const list = options
-    .map(([value, text]) => `<option value="${esc(value)}"${value === chosen ? " selected" : ""}>${esc(text)}</option>`)
+/** The query string of a filter, without the defaults, so a link says only what was chosen. */
+function query(filter: Filter): string {
+  const pairs: [string, string][] = [];
+  if (filter.arch) pairs.push(["arch", filter.arch]);
+  if (filter.cpu) pairs.push(["cpu", filter.cpu]);
+  if (filter.location) pairs.push(["location", filter.location]);
+  if (filter.cores) pairs.push(["cores", String(filter.cores)]);
+  if (filter.memory) pairs.push(["memory", String(filter.memory)]);
+  if (filter.disk) pairs.push(["disk", String(filter.disk)]);
+  if (filter.price) pairs.push(["price", filter.price]);
+  if (filter.orderable) pairs.push(["orderable", "on"]);
+  if (filter.deprecated) pairs.push(["deprecated", "on"]);
+  if (filter.sort !== "price") pairs.push(["sort", filter.sort]);
+  const text = new URLSearchParams(pairs).toString();
+  return text ? `?${text}` : "";
+}
+
+/** A link to the list with one filter changed and the others kept. */
+function to(filter: Filter, change: Partial<Filter>): string {
+  return esc(`/servers${query({ ...filter, ...change })}`);
+}
+
+/** A row of chips of which one is chosen: every chip is a link, so one click filters. */
+function chips(label: string, options: [string, string, Partial<Filter>][], chosen: string, filter: Filter): string {
+  const links = options
+    .map(([value, text, change]) => {
+      const on = value === chosen;
+      return `<a href="${to(filter, change)}"${on ? ' class="on" aria-current="true"' : ""}>${esc(text)}</a>`;
+    })
     .join("");
-  return `<label>${label}<select name="${name}">${list}</select></label>`;
+  return `<div class="pick-row"><span class="label">${label}</span><div class="seg" role="group" aria-label="${esc(label)}">${links}</div></div>`;
+}
+
+/**
+ * A stepped slider made of links: the chosen step has the knob, and the steps it lets through are
+ * filled. `atLeast` fills from the chosen step to the end, otherwise from the start to it.
+ */
+function slider(
+  label: string,
+  steps: [number, string][],
+  chosen: number,
+  atLeast: boolean,
+  change: (value: number) => Partial<Filter>,
+  filter: Filter,
+): string {
+  // A value from an older link that is no step of its own still shows where it is.
+  const all =
+    chosen && !steps.some(([value]) => value === chosen)
+      ? [...steps, [chosen, String(chosen)] as [number, string]].sort((left, right) => left[0] - right[0])
+      : steps;
+  const at = Math.max(
+    0,
+    all.findIndex(([value]) => value === chosen),
+  );
+  const shown = all[at]?.[1] ?? "";
+  const links = all
+    .map(([value, text], index) => {
+      const through = atLeast ? index >= at : at === 0 || index <= at;
+      const kind = [through ? "in" : "", index === at ? "on" : ""].filter(Boolean).join(" ");
+      return `<a href="${to(filter, change(value))}"${kind ? ` class="${kind}"` : ""}${index === at ? ' aria-current="true"' : ""}>${esc(text)}</a>`;
+    })
+    .join("");
+  return `<div class="pick-row"><span class="label">${label} <b>${esc(shown)}</b></span><div class="track" role="group" aria-label="${esc(label)}">${links}</div></div>`;
+}
+
+/** The steps of a slider that the offers reach: up to the first one at or above the largest value. */
+function reach(steps: number[], largest: number): number[] {
+  const cut = steps.findIndex((value) => value >= largest);
+  return cut < 0 ? steps : steps.slice(0, cut + 1);
 }
 
 function filters(lang: Lang, rows: Row[], filter: Filter, currency: string): string {
   const unique = (pick: (row: Row) => string): string[] => [...new Set(rows.map(pick).filter(Boolean))].sort();
   const any = t(lang, "any");
-  const places = unique((row) => row.location).map((name): [string, string] => {
+  const most = (pick: (row: Row) => number): number => Math.max(0, ...rows.map(pick));
+  const places = unique((row) => row.location).map((name): [string, string, Partial<Filter>] => {
     const row = rows.find((entry) => entry.location === name);
-    return [name, row?.city ? `${name} · ${row.city}` : name];
+    return [name, row?.city ? `${name} · ${row.city}` : name, { location: name }];
   });
-  const number = (name: string, label: Key, value: number | string): string =>
-    `<label>${tx(lang, label)}<input class="num" type="number" min="0" step="any" name="${name}" value="${value ? esc(value) : ""}"></label>`;
-  const box = (name: string, label: Key, on: boolean): string =>
-    `<label class="box"><input type="checkbox" name="${name}" value="on"${on ? " checked" : ""}>${tx(lang, label)}</label>`;
-  const sorts: [string, string][] = [
-    ["price", t(lang, "price")],
-    ["cores", t(lang, "cores")],
-    ["memory", t(lang, "memory")],
-    ["disk", t(lang, "disk")],
-    ["name", t(lang, "name")],
+  const at = (values: number[], unit: string): [number, string][] => [
+    [0, any],
+    ...values.map((value): [number, string] => [value, `${value}${unit}`]),
   ];
+  const prices = reach(
+    [5, 10, 20, 40, 80, 160, 320],
+    most((row) => Number(row.monthly)),
+  );
+  const price = Number(filter.price) || 0;
+  const switchLink = (label: Key, on: boolean, change: Partial<Filter>): string =>
+    `<a class="switch${on ? " on" : ""}" href="${to(filter, change)}" role="switch" aria-checked="${on}">${tx(lang, label)}</a>`;
   return (
-    `<form method="get" action="/servers" class="filters">` +
-    choose(
-      "arch",
+    `<div class="filters">` +
+    chips(
       tx(lang, "Processor"),
       [
-        ["", any],
-        ...unique((row) => row.architecture).map((v): [string, string] => [
+        ["", any, { arch: "" }],
+        ...unique((row) => row.architecture).map((v): [string, string, Partial<Filter>] => [
           v,
           v === "arm" ? "Arm (Ampere)" : v === "x86" ? "x86 (Intel/AMD)" : v,
+          { arch: v },
         ]),
       ],
       filter.arch,
+      filter,
     ) +
-    choose(
-      "cpu",
+    chips(
       tx(lang, "CPU"),
       [
-        ["", any],
-        ...unique((row) => row.cpu).map((v): [string, string] => [
+        ["", any, { cpu: "" }],
+        ...unique((row) => row.cpu).map((v): [string, string, Partial<Filter>] => [
           v,
           t(lang, v === "dedicated" ? "dedicated" : "shared"),
+          { cpu: v },
         ]),
       ],
       filter.cpu,
+      filter,
     ) +
-    choose("location", tx(lang, "Location"), [["", any], ...places], filter.location) +
-    number("cores", "Cores at least", filter.cores) +
-    number("memory", "GB memory at least", filter.memory) +
-    number("disk", "GB disk at least", filter.disk) +
-    number("price", currency ? "Price at most" : "Price at most", filter.price) +
-    choose("sort", tx(lang, "Sort by"), sorts, filter.sort) +
-    box("orderable", "Available now", filter.orderable) +
-    box("deprecated", "Show outdated", filter.deprecated) +
-    `<button class="btn main">${tx(lang, "Show")}</button></form>`
+    chips(tx(lang, "Location"), [["", any, { location: "" }], ...places], filter.location, filter) +
+    slider(
+      tx(lang, "Cores at least"),
+      at(
+        reach(
+          [2, 4, 8, 16, 32, 48],
+          most((row) => row.cores),
+        ),
+        "",
+      ),
+      filter.cores,
+      true,
+      (cores) => ({ cores }),
+      filter,
+    ) +
+    slider(
+      tx(lang, "GB memory at least"),
+      at(
+        reach(
+          [2, 4, 8, 16, 32, 64, 128, 192],
+          most((row) => row.memory),
+        ),
+        "",
+      ),
+      filter.memory,
+      true,
+      (memory) => ({ memory }),
+      filter,
+    ) +
+    slider(
+      tx(lang, "GB disk at least"),
+      at(
+        reach(
+          [40, 80, 160, 240, 360, 600],
+          most((row) => row.disk),
+        ),
+        "",
+      ),
+      filter.disk,
+      true,
+      (disk) => ({ disk }),
+      filter,
+    ) +
+    slider(
+      currency ? tx(lang, "Price at most, {currency}", { currency }) : tx(lang, "Price at most"),
+      [[0, any], ...prices.map((value): [number, string] => [value, String(value)])],
+      price,
+      false,
+      (value) => ({ price: value ? String(value) : "" }),
+      filter,
+    ) +
+    chips(
+      tx(lang, "Sort by"),
+      [
+        ["price", t(lang, "price"), { sort: "price" }],
+        ["cores", t(lang, "cores"), { sort: "cores" }],
+        ["memory", t(lang, "memory"), { sort: "memory" }],
+        ["disk", t(lang, "disk"), { sort: "disk" }],
+        ["name", t(lang, "name"), { sort: "name" }],
+      ],
+      filter.sort,
+      filter,
+    ) +
+    `<div class="pick-row"><span class="label"></span><div class="row" style="margin:0">` +
+    switchLink("Available now", filter.orderable, { orderable: !filter.orderable }) +
+    switchLink("Show outdated", filter.deprecated, { deprecated: !filter.deprecated }) +
+    (query(filter) ? `<a href="/servers">${tx(lang, "Reset filters")}</a>` : "") +
+    `</div></div></div>`
   );
 }
 
-export function serversPage(lang: Lang, data: Servers, filter: Filter, query: string, notice?: Answer): string {
+/** The servers the project has now. */
+function ownedCard(lang: Lang, owned: Owned[] | { say: Phrase[] }, currency: string): string {
+  const head = `<h2>${tx(lang, "Your servers now")}</h2>`;
+  if (!Array.isArray(owned))
+    return `<section class="card">${head}<div class="notice no" role="alert">${said(lang, owned.say)}</div></section>`;
+  if (!owned.length)
+    return `<section class="card">${head}<p class="hint">${tx(lang, "This project has no server yet.")}</p></section>`;
+  const status = (value: string): string => {
+    const kind = value === "running" ? "ok" : value === "off" ? "off" : "warn";
+    const known: Record<string, Key> = { running: "running", off: "off" };
+    const label = known[value];
+    return `<span class="tag ${kind}">${label ? tx(lang, label) : esc(value)}</span>`;
+  };
+  const rows = owned
+    .map(
+      (server) =>
+        `<tr><td><b class="mono">${esc(server.name)}</b></td><td class="mono">${esc(server.type)}</td>` +
+        `<td><span class="mono">${esc(server.location)}</span>${server.city ? `<div class="small">${esc(server.city)}</div>` : ""}</td>` +
+        `<td>${status(server.status)}</td><td class="mono">${esc(server.ipv4)}</td>` +
+        `<td class="num">${server.monthly ? money(server.monthly) : ""}</td><td class="num">${esc(server.created.slice(0, 10))}</td></tr>`,
+    )
+    .join("");
+  return (
+    `<section class="card">${head}<div class="scroll"><table><thead><tr><th>${tx(lang, "Name")}</th><th>${tx(lang, "Type")}</th>` +
+    `<th>${tx(lang, "Location")}</th><th>${tx(lang, "State")}</th><th>IPv4</th><th>${tx(lang, "{currency} per month", { currency })}</th>` +
+    `<th>${tx(lang, "Created")}</th></tr></thead><tbody>${rows}</tbody></table></div></section>`
+  );
+}
+
+export function serversPage(lang: Lang, data: Servers, filter: Filter, search: string, notice?: Answer): string {
   const frame: Frame = { lang, title: "Servers", tab: "servers", here: "/servers" };
-  const head = `<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "Every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")}</p>`;
+  const head = `<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "The servers you have, then every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")}</p>`;
   if (data.step === "token") {
     return page(
       frame,
@@ -650,10 +852,12 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, query: st
   if (data.step === "failed") {
     return page(frame, `${head}<div class="notice no" role="alert">${said(lang, data.say)}</div>`);
   }
-  const { rows, currency, wanted, locked } = data;
+  const { rows, currency, wanted, locked, owned } = data;
   const shown = applyFilter(rows, filter);
   const caps = new Map(wanted.map((entry) => [entry.name, entry.cap]));
-  const back = esc(query);
+  const have = new Map<string, number>();
+  for (const server of Array.isArray(owned) ? owned : []) have.set(server.type, (have.get(server.type) ?? 0) + 1);
+  const back = esc(search);
   const toggle = (row: Row): string => {
     const on = caps.has(row.type);
     const disabled = locked ? ` disabled title="${tx(lang, "Pause first")}"` : "";
@@ -672,8 +876,10 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, query: st
           ? `<span class="tag ok">${tx(lang, "available")}</span>`
           : `<span class="tag off">${tx(lang, "sold out")}</span>`;
       const watched = cap ? `<div class="small">${tx(lang, "on your list, limit {cap}", { cap })}</div>` : "";
+      const count = have.get(row.type);
+      const mine = count ? `<div class="small">${tx(lang, "you have {count}", { count })}</div>` : "";
       return (
-        `<tr${cap ? ' class="watched"' : ""}><td><b class="mono">${esc(row.type)}</b>${watched}</td>` +
+        `<tr${cap ? ' class="watched"' : ""}><td><b class="mono">${esc(row.type)}</b>${watched}${mine}</td>` +
         `<td>${esc(row.architecture)} · ${tx(lang, row.cpu === "dedicated" ? "dedicated" : "shared")}</td>` +
         `<td class="num">${row.cores}</td><td class="num">${row.memory} GB</td>` +
         `<td class="num">${row.disk} GB ${row.storage === "network" ? "ceph" : "NVMe"}</td>` +
@@ -696,7 +902,8 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, query: st
     frame,
     head +
       banner(lang, notice) +
-      `<section class="card">${filters(lang, rows, filter, currency)}</section>` +
+      ownedCard(lang, owned, currency) +
+      `<section class="card"><h2>${tx(lang, "What Hetzner offers")}</h2>${filters(lang, rows, filter, currency)}</section>` +
       `<section class="card"><p class="small">${tx(lang, "{shown} of {all} offers. Prices are net, without VAT and without the Primary IPv4.", { shown: shown.length, all: rows.length })}</p>${lockedNote}${list}</section>`,
   );
 }
@@ -720,6 +927,7 @@ export function lockedPage(lang: Lang): string {
   return settingsPage(
     lang,
     `<section class="card"><h2>${tx(lang, "Pause first")}</h2><p class="hint">${tx(lang, "The settings cannot change while the catcher is watching, a paid test order runs or a new server is being created.")}</p>` +
+      `<p class="hint">${tx(lang, "The notifications can change while it watches.")} <a href="/setup/notify">${tx(lang, "Change the notifications")}</a></p>` +
       `<a class="btn" href="/">${tx(lang, "Back to the status")}</a></section>`,
   );
 }
@@ -732,22 +940,20 @@ export function failedPage(lang: Lang, say: Phrase[]): string {
 }
 
 /** Step one: the token. It is checked against Hetzner before it is stored. */
-export function tokenPage(lang: Lang, saved: boolean, notice?: Answer): string {
-  return settingsPage(
-    lang,
-    banner(lang, notice) +
-      `<section class="card"><h2>${tx(lang, "Step 1 of 2: connect your Hetzner project")}</h2>` +
-      (saved
-        ? `<p class="saved">${tx(lang, "Your earlier choices are kept. Only the token is asked for again, because it is deleted after every purchase.")}</p>`
-        : "") +
-      `<ol class="hint"><li>${tx(lang, "Open the Hetzner Console and the project in which the server should appear.")}</li>` +
-      `<li>${tx(lang, "Security, then API tokens, then Generate API token, with the permission Read & Write.")}</li>` +
-      `<li>${tx(lang, "Copy the token and paste it here.")}</li></ol>` +
-      `<form method="post" action="/setup/token"><label class="field"><b>${tx(lang, "Hetzner API token")}</b>` +
-      `<input class="wide" type="password" name="token" autocomplete="off" required autofocus>` +
-      `<span class="small">${link(LINKS.token, tx(lang, "How to create one"))}. ${tx(lang, "It is checked with one read request and kept by this Worker; no page shows it again.")}</span></label>` +
-      `<button class="btn main">${tx(lang, "Continue")}</button></form></section>`,
-  );
+export function tokenPage(lang: Lang, saved: boolean, done: Progress, notice?: Answer): string {
+  const body =
+    `<section class="card">${intro(lang, 1, "The catcher reads prices and stock and buys with a token of the Hetzner project in which the server should appear.")}` +
+    (saved
+      ? `<p class="saved">${tx(lang, "Your earlier choices are kept. Only the token is asked for again, because it is deleted after every purchase.")}</p>`
+      : "") +
+    `<ol class="hint"><li>${tx(lang, "Open the Hetzner Console and the project in which the server should appear.")} ${link(LINKS.console, "console.hetzner.com")}</li>` +
+    `<li>${tx(lang, "Security, then API tokens, then Generate API token, with the permission Read & Write.")}</li>` +
+    `<li>${tx(lang, "Copy the token and paste it here.")}</li></ol>` +
+    `<form method="post" action="/setup/token"><label class="field"><b>${tx(lang, "Hetzner API token")}</b>` +
+    `<input class="wide" type="password" name="token" autocomplete="off" required autofocus>` +
+    `<span class="small">${link(LINKS.token, tx(lang, "How to create one"))}. ${tx(lang, "It is checked with one read request and kept by this Worker; no page shows it again.")}</span></label>` +
+    `<div class="row steer" style="justify-content:flex-end"><button class="btn main">${tx(lang, "Continue")}</button></div></form></section>`;
+  return wizardPage(lang, 1, done, body, notice);
 }
 
 function field(label: string, control: string, hint = ""): string {
@@ -786,31 +992,207 @@ function tick(name: string, value: string, label: string, checked: boolean, type
   );
 }
 
-/** Step two: everything else, chosen from what the project has. */
-export function formPage(lang: Lang, setup: Extract<Setup, { step: "form" }>, notice?: Answer): string {
-  const { project, values, secrets, topic, zone, errors } = setup;
-  const has = (setting: string): boolean => secrets.includes(setting);
-  const split = (text: string | undefined): string[] => (text ? text.split(",").map((entry) => entry.trim()) : []);
-  const wanted = split(values.TYPES).map((pair) => pair.split("=").map((part) => part.trim()));
-  const places = split(values.LOCATIONS);
-  const keys = split(values.SSH_KEYS);
-  const channel = values.NOTIFY ?? "";
-  const currency = values.CURRENCY ?? "";
+type FormSetup = Extract<Setup, { step: "form" }>;
 
-  const typeRows = project.kinds
+const split = (text: string | undefined): string[] => (text ? text.split(",").map((entry) => entry.trim()) : []);
+
+/** The recommended type: the cheapest that can be bought now, else the cheapest. */
+function recommendedKind(setup: FormSetup): string | undefined {
+  return (setup.project.kinds.find((kind) => kind.inStock) ?? setup.project.kinds[0])?.name;
+}
+
+function recommended(lang: Lang, why: Key): string {
+  return `<span class="tag now">${tx(lang, "Recommended")}</span> <span class="small">${tx(lang, why)}</span>`;
+}
+
+/** The table of types with their order and limit. */
+function typeTable(lang: Lang, setup: FormSetup, advise: boolean): string {
+  const { project, values } = setup;
+  const wanted = split(values.TYPES).map((pair) => pair.split("=").map((part) => part.trim()));
+  const best = advise ? recommendedKind(setup) : undefined;
+  const rows = project.kinds
     .map((kind) => {
       const place = wanted.findIndex(([name]) => name === kind.name);
       const cap = wanted[place]?.[1] ?? capFor(kind.price);
       const stock = kind.inStock ? `<span class="in-stock">${tx(lang, "available")}</span>` : tx(lang, "sold out");
+      const mark =
+        kind.name === best
+          ? ` <span class="tag now">${tx(lang, kind.inStock ? "Recommended: cheapest available now" : "Recommended: cheapest")}</span>`
+          : "";
       return (
         `<tr><td>${rank(lang, `type:${kind.name}`, t(lang, "order of {name}", { name: kind.name }), place + 1, project.kinds.length)}</td>` +
-        `<th scope="row" class="mono">${esc(kind.name)}</th><td class="small">${esc(kind.size)}</td><td class="num">${money(kind.price)}</td>` +
+        `<th scope="row" class="mono">${esc(kind.name)}${mark}</th><td class="small">${esc(kind.size)}</td><td class="num">${money(kind.price)}</td>` +
         `<td><input type="text" name="cap:${esc(kind.name)}" value="${esc(cap)}" inputmode="decimal" ` +
         `aria-label="${tx(lang, "price limit for {name}", { name: kind.name })}"></td><td>${stock}</td>` +
         `<td class="mono small">${esc(kind.locations.join(", "))}</td></tr>`
       );
     })
     .join("");
+  return (
+    `<div class="scroll"><table class="pick"><thead><tr><th>${tx(lang, "Order")}</th><th>${tx(lang, "Type")}</th>` +
+    `<th>${tx(lang, "Size")}</th><th>${tx(lang, "Price now")}</th><th>${tx(lang, "Your limit")}</th><th>${tx(lang, "Now")}</th>` +
+    `<th>${tx(lang, "Offered in")}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+  );
+}
+
+/** Name, system, SSH keys and the marker server. */
+function serverFields(lang: Lang, setup: FormSetup, advise: boolean): string {
+  const { project, values } = setup;
+  const keys = split(values.SSH_KEYS);
+  const best = recommendedImage(project.images);
+  const sshKeys = project.sshKeys.length
+    ? project.sshKeys.map((name) => tick("key", name, esc(name), keys.includes(name))).join("")
+    : `<p class="hint">${tx(lang, "This project has no SSH key yet.")} ${link(LINKS.sshKeys, tx(lang, "Upload one first"))}, ${tx(lang, "then reload this page.")}</p>`;
+  const image = advise && values.IMAGE === undefined ? best : values.IMAGE;
+  return (
+    field(tx(lang, "Name"), input("name", values.NAME, " required"), tx(lang, "A lowercase hostname, like web-2.")) +
+    field(
+      tx(lang, "System"),
+      select("image", project.images, image, t(lang, "choose")),
+      advise && best
+        ? `${recommended(lang, "the newest Ubuntu with long-term support")} <span class="mono small">${esc(best)}</span>`
+        : "",
+    ) +
+    `<b>${tx(lang, "SSH keys")}</b><div style="margin-top:8px">${sshKeys}</div>` +
+    (advise
+      ? `<p class="small">${tx(lang, "Only these keys can log in to the new server; it gets no password.")} ${link(LINKS.sshKeys, tx(lang, "How SSH keys work at Hetzner"))}</p>`
+      : "") +
+    field(
+      tx(lang, "A server that already exists in this project"),
+      select("marker", project.servers, values.PROJECT_MARKER, t(lang, "none")),
+      tx(lang, "Optional. Before every start it proves that the token belongs to the project you mean."),
+    )
+  );
+}
+
+/** The channels, each with its fields. */
+function notifyFields(
+  lang: Lang,
+  known: { values: Record<string, string>; secrets: string[]; topic?: string },
+  advise: boolean,
+): string {
+  const { values, secrets, topic } = known;
+  const has = (setting: string): boolean => secrets.includes(setting);
+  const channel = values.NOTIFY ?? "";
+  const radio = (value: string, label: string): string =>
+    tick("notify", value, `<b>${label}</b>`, channel === value, "radio");
+  const why = (text: Key): string => (advise ? `<p class="small">${tx(lang, text)}</p>` : "");
+  return (
+    `<fieldset><legend>${radio("pushover", "Pushover")}</legend>` +
+    (advise
+      ? `<p>${recommended(lang, "when a purchase should wake you: loud, reliable, a one-time fee for the app")}</p>`
+      : "") +
+    field(
+      tx(lang, "API token of your application"),
+      secret(lang, "pushover_token", has("PUSHOVER_TOKEN")),
+      link(LINKS.pushoverApp, tx(lang, "Create an application")),
+    ) +
+    field(
+      tx(lang, "Your user key"),
+      secret(lang, "pushover_user", has("PUSHOVER_USER")),
+      link(LINKS.pushoverUser, tx(lang, "Shown on your Pushover dashboard")),
+    ) +
+    `</fieldset>` +
+    `<fieldset><legend>${radio("ntfy", "ntfy")}</legend>` +
+    why("Free and without an account: install the app and subscribe to the topic below.") +
+    field(
+      tx(lang, "Address of your topic"),
+      has("NTFY_URL") ? secret(lang, "ntfy_url", true) : input("ntfy_url", topic),
+      `${link(LINKS.ntfy, tx(lang, "Install the app"))} ${tx(lang, "and subscribe to this topic. Whoever knows its name reads your messages.")}`,
+    ) +
+    field(
+      tx(lang, "Access token of your ntfy account"),
+      secret(lang, "ntfy_token", has("NTFY_TOKEN")),
+      tx(lang, "Optional."),
+    ) +
+    (has("NTFY_TOKEN") ? tick("remove:ntfy_token", "yes", tx(lang, "Remove the saved access token"), false) : "") +
+    `</fieldset>` +
+    `<fieldset><legend>${radio("telegram", "Telegram")}</legend>` +
+    why("A bot of your own writes to you; good when you live in Telegram anyway.") +
+    field(
+      tx(lang, "Token of your bot"),
+      secret(lang, "telegram_bot_token", has("TELEGRAM_BOT_TOKEN")),
+      link(LINKS.bot, tx(lang, "Create a bot with @BotFather")),
+    ) +
+    field(
+      tx(lang, "Chat id"),
+      input("telegram_chat_id", values.TELEGRAM_CHAT_ID),
+      tx(lang, "A number, or @channelname."),
+    ) +
+    `<button class="btn small" name="find" value="chat">${tx(lang, "Find my chat")}</button> <span class="small">${tx(lang, "Send your bot any message first. This saves the form.")}</span></fieldset>` +
+    `<fieldset><legend>${radio("email", tx(lang, "E-mail, sent by Cloudflare"))}</legend>` +
+    why("For a record in your mailbox; it rarely wakes anybody.") +
+    field(
+      tx(lang, "Cloudflare API token with the permission Email Sending: Edit"),
+      secret(lang, "email_api_token", has("EMAIL_API_TOKEN")),
+      link(LINKS.email, tx(lang, "What it needs: a domain onboarded to Email Sending")),
+    ) +
+    field(tx(lang, "Cloudflare account id"), input("email_account_id", values.EMAIL_ACCOUNT_ID)) +
+    field(tx(lang, "Sender address on your domain"), input("email_from", values.EMAIL_FROM)) +
+    field(tx(lang, "Your address"), input("email_to", values.EMAIL_TO)) +
+    `</fieldset>` +
+    `<fieldset><legend>${radio("none", tx(lang, "Not at all"))}</legend>` +
+    `<p class="hint">${tx(lang, "Nothing is sent. The status page is the only place where you see a purchase.")}</p></fieldset>`
+  );
+}
+
+/** Interval, reports, reminders and user data. */
+function moreFields(lang: Lang, setup: FormSetup, advise: boolean): string {
+  const { values, secrets, zone } = setup;
+  const has = (setting: string): boolean => secrets.includes(setting);
+  return (
+    field(
+      tx(lang, "Seconds between checks"),
+      `<input class="num" type="number" name="interval" value="${esc(values.INTERVAL ?? (advise ? "15" : ""))}" min="4" max="3600" placeholder="15">`,
+      advise
+        ? recommended(lang, "15 seconds: fast enough to win a free server, well within Hetzner's request limit")
+        : "",
+    ) +
+    tick(
+      "daily_report",
+      "on",
+      tx(lang, "A daily report while watching: still running, and what Hetzner offers now"),
+      values.DAILY_REPORT !== "off",
+    ) +
+    field(
+      tx(lang, "Time of the daily report"),
+      `<span class="row" style="margin:0"><input type="time" name="report_time" value="${esc(values.REPORT_TIME ?? "")}" placeholder="08:00">` +
+        // Proposed only until this part was saved once: afterwards no stored zone means UTC, the empty option.
+        // The one-page form saves it with the name; the wizard on its own step, which also saves the interval.
+        select(
+          "time_zone",
+          Intl.supportedValuesOf("timeZone"),
+          values.TIME_ZONE ?? ((advise ? values.INTERVAL : values.NAME) === undefined ? zone : undefined),
+          "UTC",
+        ) +
+        `</span>`,
+      tx(lang, "Empty is 08:00. The time zone is proposed from where your browser is."),
+    ) +
+    tick(
+      "server_details",
+      "on",
+      tx(lang, "Name the cores, memory and disk of a type in every message"),
+      values.SERVER_DETAILS !== "off",
+    ) +
+    field(
+      tx(lang, "Hours between reminders about types available above their limit"),
+      `<input class="num" type="number" name="overcap_remind" value="${esc(values.OVERCAP_REMIND ?? "")}" min="0" max="168" placeholder="1">`,
+      tx(lang, "0 tells each offer once per search."),
+    ) +
+    field(
+      tx(lang, "Cloud-init user data for the new server"),
+      `<textarea name="user_data" spellcheck="false" placeholder="${has("USER_DATA") ? esc(t(lang, "saved: leave empty to keep it")) : ""}"></textarea>`,
+      link(LINKS.userData, tx(lang, "Examples")),
+    ) +
+    (has("USER_DATA") ? tick("remove:user_data", "yes", tx(lang, "Remove the saved user data"), false) : "")
+  );
+}
+
+/** All settings on one page, chosen from what the project has. */
+export function formPage(lang: Lang, setup: FormSetup, notice?: Answer): string {
+  const { project, values, errors } = setup;
+  const places = split(values.LOCATIONS);
+  const currency = values.CURRENCY ?? "";
   const locationRows = project.locations
     .map(
       (name) =>
@@ -818,136 +1200,236 @@ export function formPage(lang: Lang, setup: Extract<Setup, { step: "form" }>, no
         `<th scope="row" class="mono">${esc(name)}</th></tr>`,
     )
     .join("");
-  const sshKeys = project.sshKeys.length
-    ? project.sshKeys.map((name) => tick("key", name, esc(name), keys.includes(name))).join("")
-    : `<p class="hint">${tx(lang, "This project has no SSH key yet.")} ${link(LINKS.sshKeys, tx(lang, "Upload one first"))}, ${tx(lang, "then reload this page.")}</p>`;
-  const radio = (value: string, label: string): string =>
-    tick("notify", value, `<b>${label}</b>`, channel === value, "radio");
   const filled = values.NAME !== undefined;
 
   return settingsPage(
     lang,
     banner(lang, notice) +
+      `<p class="sub">${tx(lang, "All settings on one page.")} <a href="/setup/steps">${tx(lang, "Step by step instead")}</a></p>` +
       (errors.length
         ? `<section class="card"><h2>${tx(lang, "Still missing")}</h2>${errorList(errors)}</section>`
         : "") +
       // Enter in a field presses the first button of a form: that is this one, not "Find my chat".
       `<form method="post" action="/setup"><button class="enter" tabindex="-1" aria-hidden="true">${tx(lang, "Save")}</button>` +
-      `<section class="card"><h2>${tx(lang, "Step 2 of 2: what to buy")}</h2>` +
+      `<section class="card"><h2>${tx(lang, "What to buy")}</h2>` +
       (filled ? `<p class="saved">${tx(lang, "Filled in from your last choices.")}</p>` : "") +
-      `<div class="scroll"><table class="pick"><thead><tr><th>${tx(lang, "Order")}</th><th>${tx(lang, "Type")}</th>` +
-      `<th>${tx(lang, "Size")}</th><th>${tx(lang, "Price now")}</th><th>${tx(lang, "Your limit")}</th><th>${tx(lang, "Now")}</th>` +
-      `<th>${tx(lang, "Offered in")}</th></tr></thead><tbody>${typeRows}</tbody></table></div>` +
+      typeTable(lang, setup, false) +
       `<p class="hint">${tx(lang, "Give every type you want a place: 1 is tried first. A type is never bought above its limit, net per month in {currency}.", { currency })} ` +
       `<a href="/servers">${tx(lang, "Compare all servers and prices")}</a></p></section>` +
       `<section class="card"><h2>${tx(lang, "Where")}</h2><table class="pick"><tbody>${locationRows}</tbody></table>` +
       `<p class="hint">${tx(lang, "1 is tried first. Every wanted type is tried in every wanted location.")}</p></section>` +
-      `<section class="card"><h2>${tx(lang, "The new server")}</h2>` +
-      field(tx(lang, "Name"), input("name", values.NAME, " required"), tx(lang, "A lowercase hostname, like web-2.")) +
-      field(tx(lang, "System"), select("image", project.images, values.IMAGE, t(lang, "choose"))) +
-      `<b>${tx(lang, "SSH keys")}</b><div style="margin-top:8px">${sshKeys}</div>` +
-      field(
-        tx(lang, "A server that already exists in this project"),
-        select("marker", project.servers, values.PROJECT_MARKER, t(lang, "none")),
-        tx(lang, "Optional. Before every start it proves that the token belongs to the project you mean."),
-      ) +
-      `</section>` +
-      `<section class="card"><h2>${tx(lang, "How you are told")}</h2>` +
-      `<fieldset><legend>${radio("telegram", "Telegram")}</legend>` +
-      field(
-        tx(lang, "Token of your bot"),
-        secret(lang, "telegram_bot_token", has("TELEGRAM_BOT_TOKEN")),
-        link(LINKS.bot, tx(lang, "Create a bot with @BotFather")),
-      ) +
-      field(
-        tx(lang, "Chat id"),
-        input("telegram_chat_id", values.TELEGRAM_CHAT_ID),
-        tx(lang, "A number, or @channelname."),
-      ) +
-      `<button class="btn small" name="find" value="chat">${tx(lang, "Find my chat")}</button> <span class="small">${tx(lang, "Send your bot any message first. This saves the form.")}</span></fieldset>` +
-      `<fieldset><legend>${radio("ntfy", "ntfy")}</legend>` +
-      field(
-        tx(lang, "Address of your topic"),
-        has("NTFY_URL") ? secret(lang, "ntfy_url", true) : input("ntfy_url", topic),
-        `${link(LINKS.ntfy, tx(lang, "Install the app"))} ${tx(lang, "and subscribe to this topic. Whoever knows its name reads your messages.")}`,
-      ) +
-      field(
-        tx(lang, "Access token of your ntfy account"),
-        secret(lang, "ntfy_token", has("NTFY_TOKEN")),
-        tx(lang, "Optional."),
-      ) +
-      (has("NTFY_TOKEN") ? tick("remove:ntfy_token", "yes", tx(lang, "Remove the saved access token"), false) : "") +
-      `</fieldset>` +
-      `<fieldset><legend>${radio("pushover", "Pushover")}</legend>` +
-      field(
-        tx(lang, "API token of your application"),
-        secret(lang, "pushover_token", has("PUSHOVER_TOKEN")),
-        link(LINKS.pushoverApp, tx(lang, "Create an application")),
-      ) +
-      field(
-        tx(lang, "Your user key"),
-        secret(lang, "pushover_user", has("PUSHOVER_USER")),
-        link(LINKS.pushoverUser, tx(lang, "Shown on your Pushover dashboard")),
-      ) +
-      `</fieldset>` +
-      `<fieldset><legend>${radio("email", tx(lang, "E-mail, sent by Cloudflare"))}</legend>` +
-      field(
-        tx(lang, "Cloudflare API token with the permission Email Sending: Edit"),
-        secret(lang, "email_api_token", has("EMAIL_API_TOKEN")),
-        link(LINKS.email, tx(lang, "What it needs: a domain onboarded to Email Sending")),
-      ) +
-      field(tx(lang, "Cloudflare account id"), input("email_account_id", values.EMAIL_ACCOUNT_ID)) +
-      field(tx(lang, "Sender address on your domain"), input("email_from", values.EMAIL_FROM)) +
-      field(tx(lang, "Your address"), input("email_to", values.EMAIL_TO)) +
-      `</fieldset>` +
-      `<fieldset><legend>${radio("none", tx(lang, "Not at all"))}</legend>` +
-      `<p class="hint">${tx(lang, "Nothing is sent. The status page is the only place where you see a purchase.")}</p></fieldset>` +
-      `</section>` +
-      `<details class="card"><summary>${tx(lang, "More options")}</summary><div style="margin-top:16px">` +
-      field(
-        tx(lang, "Seconds between checks"),
-        `<input class="num" type="number" name="interval" value="${esc(values.INTERVAL ?? "")}" min="4" max="3600" placeholder="15">`,
-      ) +
-      tick(
-        "daily_report",
-        "on",
-        tx(lang, "A daily report while watching: still running, and what Hetzner offers now"),
-        values.DAILY_REPORT !== "off",
-      ) +
-      field(
-        tx(lang, "Time of the daily report"),
-        `<span class="row" style="margin:0"><input type="time" name="report_time" value="${esc(values.REPORT_TIME ?? "")}" placeholder="08:00">` +
-          // Proposed only before the first save: afterwards no stored zone means UTC, chosen as the empty option.
-          select(
-            "time_zone",
-            Intl.supportedValuesOf("timeZone"),
-            values.TIME_ZONE ?? (values.NAME === undefined ? zone : undefined),
-            "UTC",
-          ) +
-          `</span>`,
-        tx(lang, "Empty is 08:00. The time zone is proposed from where your browser is."),
-      ) +
-      tick(
-        "server_details",
-        "on",
-        tx(lang, "Name the cores, memory and disk of a type in every message"),
-        values.SERVER_DETAILS !== "off",
-      ) +
-      field(
-        tx(lang, "Hours between reminders about types available above their limit"),
-        `<input class="num" type="number" name="overcap_remind" value="${esc(values.OVERCAP_REMIND ?? "")}" min="0" max="168" placeholder="1">`,
-        tx(lang, "0 tells each offer once per search."),
-      ) +
-      field(
-        tx(lang, "Cloud-init user data for the new server"),
-        `<textarea name="user_data" spellcheck="false" placeholder="${has("USER_DATA") ? esc(t(lang, "saved: leave empty to keep it")) : ""}"></textarea>`,
-        link(LINKS.userData, tx(lang, "Examples")),
-      ) +
-      (has("USER_DATA") ? tick("remove:user_data", "yes", tx(lang, "Remove the saved user data"), false) : "") +
-      `</div></details>` +
+      `<section class="card"><h2>${tx(lang, "The new server")}</h2>${serverFields(lang, setup, false)}</section>` +
+      `<section class="card"><h2>${tx(lang, "How you are told")}</h2>${notifyFields(lang, setup, false)}</section>` +
+      `<details class="card"><summary>${tx(lang, "More options")}</summary><div style="margin-top:16px">${moreFields(lang, setup, false)}</div></details>` +
       `<section class="card"><div class="row"><button class="btn main">${tx(lang, "Save")}</button>` +
       `<span class="hint">${tx(lang, "Nothing is bought by saving.")} <a href="/setup/token">${tx(lang, "Change the Hetzner token")}</a></span></div></section></form>` +
       `<section class="card"><div class="row">${action(lang, "/setup/delete", "Delete settings", "danger")}` +
       `<span class="hint">${tx(lang, "Deletes every saved setting, the Hetzner token included.")}</span></div></section>`,
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The wizard: one step per page
+
+/** What every step shows in its bar: which steps are done. Index 0 is step 1. */
+export type Progress = boolean[];
+
+export const WIZARD: [Key, string][] = [
+  ["Hetzner token", "/setup/token"],
+  ["What to catch", "/setup/step/2"],
+  ["Favourite locations", "/setup/step/3"],
+  ["The new server", "/setup/step/4"],
+  ["Notifications", "/setup/notify"],
+  ["Checks and reports", "/setup/step/6"],
+  ["Test", "/setup/step/7"],
+  ["Start watching", "/setup/step/8"],
+];
+
+/** Which steps are done, from what is stored and from the state. */
+export function progress(values: Record<string, string>, secrets: string[], view: View): Progress {
+  const report = view.state.report;
+  return [
+    secrets.includes("HCLOUD_TOKEN"),
+    values.TYPES !== undefined,
+    values.LOCATIONS !== undefined,
+    values.NAME !== undefined && values.IMAGE !== undefined && values.SSH_KEYS !== undefined,
+    values.NOTIFY !== undefined,
+    // Nothing on this step is required; the wizard proposes 15 seconds, so a saved interval marks it.
+    values.INTERVAL !== undefined,
+    // A new token is a new test: the passed one was for the token deleted after the purchase.
+    secrets.includes("HCLOUD_TOKEN") && Boolean(report && report.title === "Preflight" && report.passed),
+    view.state.phase === "armed",
+  ];
+}
+
+function wizardPage(lang: Lang, step: number, done: Progress, body: string, notice?: Answer): string {
+  const bar = WIZARD.map(([label, href], index) => {
+    const kind = index + 1 === step ? "now" : done[index] ? "done" : "";
+    const current = index + 1 === step ? ' aria-current="step"' : "";
+    return `<li class="step ${kind}"><a href="${href}"${current}><span>${done[index] && index + 1 !== step ? "✓" : index + 1}</span>${tx(lang, label)}</a></li>`;
+  }).join("");
+  return settingsPage(
+    lang,
+    `<ol class="steps wizard">${bar}</ol>` +
+      banner(lang, notice) +
+      body +
+      `<p class="small"><a href="/setup">${tx(lang, "All settings on one page")}</a></p>`,
+  );
+}
+
+/** A step's own heading and why it is asked. */
+function intro(lang: Lang, step: number, why: Key, values?: Record<string, string | number>): string {
+  const [label] = WIZARD[step - 1] as [Key, string];
+  return `<h2>${tx(lang, "Step {step} of 8", { step })}</h2><h1 class="step-title">${tx(lang, label)}</h1><p class="lead">${tx(lang, why, values)}</p>`;
+}
+
+/** Back and Next. Enter presses Next, because the first button of the form is a hidden Next. */
+function steer(lang: Lang, next: Key = "Save and continue"): string {
+  return (
+    `<div class="row steer"><button class="btn" name="go" value="back" formnovalidate>${tx(lang, "Back")}</button>` +
+    `<button class="btn main" name="go" value="next">${tx(lang, next)}</button></div>`
+  );
+}
+
+function stepForm(action: string, lang: Lang, body: string): string {
+  return (
+    `<form method="post" action="${action}" class="card"><button class="enter" tabindex="-1" aria-hidden="true" name="go" value="next">${tx(lang, "Save")}</button>` +
+    `${body}${steer(lang)}</form>`
+  );
+}
+
+/** Steps 2, 3, 4 and 6: what the Hetzner project offers is read for them. */
+export function stepPage(lang: Lang, step: 2 | 3 | 4 | 6, setup: FormSetup, done: Progress, notice?: Answer): string {
+  const { values, project } = setup;
+  const currency = values.CURRENCY ?? "";
+  let body = "";
+  if (step === 2) {
+    body =
+      intro(
+        lang,
+        2,
+        "Choose the server types you want, in the order you want them: 1 is tried first. The limit is the most you pay per month, net in {currency}; it starts at today's price.",
+        { currency },
+      ) +
+      typeTable(lang, setup, true) +
+      `<p class="hint"><a href="/servers">${tx(lang, "Compare all servers, with filters")}</a> · ${link(LINKS.types, tx(lang, "What the types mean, at Hetzner"))}</p>`;
+  } else if (step === 3) {
+    const order = split(values.LOCATIONS).filter((name) => project.locations.includes(name));
+    const near = zonesFor(setup.zone);
+    const place = (name: string): Place =>
+      project.places.find((entry) => entry.name === name) ?? { name, city: "", country: "", zone: "" };
+    const where = (entry: Place): string =>
+      `<span class="mono"><b>${esc(entry.name)}</b></span> <span class="small">${esc([entry.city, entry.country].filter(Boolean).join(", "))}</span>`;
+    const press = (value: string, label: string, text: string, disabled = false): string =>
+      `<button class="btn small" name="press" value="${esc(value)}" aria-label="${esc(label)}"${disabled ? " disabled" : ""}>${text}</button>`;
+    const chosen = order
+      .map((name, index) => {
+        const entry = place(name);
+        return (
+          `<li><span class="rank">${index + 1}</span>${where(entry)}<input type="hidden" name="location:${esc(name)}" value="${index + 1}">` +
+          `<span class="moves">${press(`up:${name}`, t(lang, "Move {name} up", { name }), "↑", index === 0)}` +
+          `${press(`down:${name}`, t(lang, "Move {name} down", { name }), "↓", index === order.length - 1)}` +
+          `${press(`remove:${name}`, t(lang, "Remove {name}", { name }), "✕")}</span></li>`
+        );
+      })
+      .join("");
+    const others = project.locations
+      .filter((name) => !order.includes(name))
+      .map((name) => {
+        const entry = place(name);
+        const mark = near.includes(entry.zone) ? ` <span class="tag now">${tx(lang, "near you")}</span>` : "";
+        return `<button class="btn small add" name="press" value="add:${esc(name)}">+ ${esc(name)} <span class="small">${esc(entry.city)}</span>${mark}</button>`;
+      })
+      .join(" ");
+    body =
+      intro(
+        lang,
+        3,
+        "The catcher buys in the first location of this list that has a wanted type in stock. More locations give more chances; put the ones you like best on top.",
+      ) +
+      (chosen
+        ? `<ol class="fav">${chosen}</ol>`
+        : `<p class="hint">${tx(lang, "No location yet: add at least one.")}</p>`) +
+      (others ? `<h3 class="log-title">${tx(lang, "Add")}</h3><div class="row">${others}</div>` : "") +
+      (near.length
+        ? `<p class="small">${recommended(lang, "the locations near you, as your browser's time zone suggests")}</p>`
+        : "") +
+      `<p class="small">${link(LINKS.locations, tx(lang, "Where Hetzner's locations are"))}</p>`;
+  } else if (step === 4) {
+    body =
+      intro(lang, 4, "What the bought server is called, which system it starts with and who may log in.") +
+      serverFields(lang, setup, true);
+  } else {
+    body =
+      intro(
+        lang,
+        6,
+        "How often the catcher looks, and what it tells you while it waits. The defaults suit most people.",
+      ) + moreFields(lang, setup, true);
+  }
+  return wizardPage(lang, step, done, stepForm(`/setup/step/${step}`, lang, body), notice);
+}
+
+/** Step 5: the channel. It works while watching, because nothing of the project is read. */
+export function notifyPage(
+  lang: Lang,
+  known: { values: Record<string, string>; secrets: string[]; topic?: string },
+  done: Progress,
+  watching: boolean,
+  notice?: Answer,
+): string {
+  const body =
+    intro(
+      lang,
+      5,
+      "How you hear of a purchase, of types above your limit and of the daily report. Saving sends one test message, and nothing changes when it does not arrive.",
+    ) +
+    (watching ? `<p class="saved">${tx(lang, "The catcher keeps watching while you change this.")}</p>` : "") +
+    notifyFields(lang, known, true);
+  return wizardPage(lang, 5, done, stepForm("/setup/notify", lang, body), notice);
+}
+
+/** Step 7: the test, with its report. */
+export function testPage(lang: Lang, view: View, done: Progress, notice?: Answer): string {
+  const { shown, errors } = view.settings;
+  const summary = shown
+    ? `<dl lang="en">${shown.rows.map(({ name, value }) => `<dt>${esc(name)}</dt><dd class="mono">${esc(value)}</dd>`).join("")}</dl>`
+    : `<h3 class="log-title">${tx(lang, "Still missing")}</h3>${errorList(errors)}`;
+  const body =
+    `<section class="card">${intro(lang, 7, "The test checks every setting against your Hetzner project and sends you one message. It buys nothing.")}` +
+    summary +
+    `<form method="post" action="/setup/step/7" class="row"><a class="btn" href="/setup/step/6">${tx(lang, "Back")}</a>` +
+    `<button class="btn main"${shown ? "" : " disabled"}>${tx(lang, "Test")}</button>` +
+    (done[6] ? `<a class="btn" href="/setup/step/8">${tx(lang, "Continue")}</a>` : "") +
+    `</form></section>` +
+    report(lang, view);
+  return wizardPage(lang, 7, done, body, notice);
+}
+
+/** Step 8: the start, with the box that spends money. */
+export function startPage(lang: Lang, view: View, done: Progress): string {
+  const config = view.settings.shown;
+  const watching = view.state.phase === "armed";
+  let content: string;
+  if (watching) {
+    content = `<p class="saved">${tx(lang, "The catcher is watching.")}</p><a class="btn main" href="/">${tx(lang, "Back to the status")}</a>`;
+  } else if (view.state.phase !== "idle") {
+    content = `<p class="hint">${tx(lang, "A result is still shown on the status page: clear it there first.")}</p><a class="btn" href="/">${tx(lang, "Back to the status")}</a>`;
+  } else if (!config) {
+    content = `<p class="hint">${tx(lang, "The settings are not complete yet: Settings lists what is missing.")}</p>`;
+  } else {
+    content =
+      `<p>${tx(lang, "Looking for {types} in {locations}.", { types: types(config), locations: config.locations.join(", ") })}</p>` +
+      action(
+        lang,
+        "/arm",
+        "Start watching",
+        "main",
+        "I understand: one server is bought for real money as soon as one is available.",
+      );
+  }
+  const body =
+    `<section class="card start">${intro(lang, 8, "From now on the catcher checks Hetzner and buys the first wanted server that is in stock within its limit. You can pause it any time.")}` +
+    `${content}<p class="row"><a class="btn" href="/setup/step/7">${tx(lang, "Back")}</a></p></section>`;
+  return wizardPage(lang, 8, done, body);
 }

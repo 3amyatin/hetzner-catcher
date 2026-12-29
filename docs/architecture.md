@@ -14,7 +14,7 @@ Free plan of Cloudflare Workers, as documented on 2026-12-01: 100,000 Durable Ob
 
 - `settings` (key-value): the one settings record, keys `HETZNER_CATCHER_*`, the Hetzner token included. [Why](decisions/2026-12-02-settings-in-the-durable-object.md). After a purchase only the token is deleted: [why](decisions/2026-12-29-keep-settings-after-a-purchase.md).
 - `state` (key-value): phase (idle, armed, stopped, bought), the current run, the stock picture, the last report, the job of a paid test order.
-- `events` (SQLite): the log lines shown under "Technical details".
+- `events` (SQLite): the log lines shown under "Technical details", each with its kind (`search` or `purchase`) and its run. Each kind keeps its own latest lines, so the polls of a long search never push a purchase out.
 - `runs` (SQLite): one row per search, written whenever the state changes: when it started, what it looked for, how many checks, how it ended, and the bought server. Shown on the page History.
 
 ## Code
@@ -22,7 +22,7 @@ Free plan of Cloudflare Workers, as documented on 2026-12-01: 100,000 Durable Ob
 - `src/catcher.ts`: all the logic. It takes its HTTP transport, sleep and log as arguments and knows nothing about Cloudflare.
 - `src/object.ts`: the Durable Object. Its RPC methods answer with an English `message` and the same words as `say`, phrases the pages translate.
 - `src/index.ts`: the Worker. Sign-in, the language cookie, routes, the cron trigger.
-- `src/page.ts`: the server-rendered pages: Status, Servers, History, Settings. No script; filters and buttons are plain forms.
+- `src/page.ts`: the server-rendered pages: Status, Servers, History, Settings (the wizard and the one-page form). No script; filters, sliders and buttons are plain links and forms.
 - `src/i18n.ts`: the texts of the pages in English, German and Russian, looked up by the English wording. [Why](decisions/2026-12-29-texts-keyed-by-english.md).
 - `src/wizard.ts`: what the setup and the server list read from Hetzner, with GET requests only, and how a posted form becomes the stored settings.
 - `src/runtime.ts`: fetch, sleep and clock, replaceable by the tests and the demo.

@@ -307,7 +307,12 @@ suite("the purchase", () => {
     // The token has no use any more: it went with the last message. The rest fills the next search.
     expect(view.settings.present).toBe(true);
     expect(view.settings.errors.join()).toContain("HETZNER_CATCHER_HCLOUD_TOKEN");
-    expect(lines(view)[0]).toBe("Hetzner token deleted: the purchase is settled");
+    // The purchase has its own log: the order, the new server, the token deleted. The search keeps its polls.
+    const bought = view.purchases.map((entry) => entry.line);
+    expect(bought[0]).toBe("Hetzner token deleted: the purchase is settled");
+    expect(bought.some((line) => line.startsWith("bought cx43@nbg1 id="))).toBe(true);
+    expect(lines(view).some((line) => line.startsWith("bought") || line.startsWith("Hetzner token"))).toBe(false);
+    expect(lines(view).some((line) => line.startsWith("poll "))).toBe(true);
     const kept = (await storage()).settings;
     expect(kept).not.toHaveProperty("HETZNER_CATCHER_HCLOUD_TOKEN");
     expect(kept).toMatchObject({
@@ -583,8 +588,12 @@ suite("what is stored", () => {
     const stored = await storage();
     expect(stored.settings).toEqual(SETTINGS);
     expect(stored.state).toMatchObject({ phase: "bought", follow: { id: 5 } });
-    expect(stored.events).toHaveLength(200);
+    // Each kind keeps its own last 200 lines, so the polls of a long search never push out a purchase.
+    const kinds = (stored.events as { kind: string }[]).map((entry) => entry.kind);
+    expect(kinds.filter((kind) => kind === "search")).toHaveLength(200);
+    expect(kinds.filter((kind) => kind === "purchase").length).toBeGreaterThan(0);
     expect(view.events).toHaveLength(60);
+    expect(view.purchases.some((entry) => entry.line.startsWith("bought cx43@nbg1 id="))).toBe(true);
     const text = JSON.stringify([stored.state, stored.events, view]);
     for (const secret of [CONFIG.token, "bot-secret", ADMIN_KEY, "cloud-config"]) {
       expect(text).not.toContain(secret);

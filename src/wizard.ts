@@ -36,6 +36,7 @@ export const SECRETS = [
 
 export const LINKS = {
   token: "https://docs.hetzner.com/cloud/api/getting-started/generating-api-token/",
+  console: "https://console.hetzner.com/projects",
   sshKeys: "https://docs.hetzner.com/cloud/servers/getting-started/connecting-to-the-server/",
   userData: "https://cloudinit.readthedocs.io/en/latest/reference/examples.html",
   bot: "https://core.telegram.org/bots/features#botfather",
@@ -43,9 +44,11 @@ export const LINKS = {
   pushoverApp: "https://pushover.net/apps/build",
   pushoverUser: "https://pushover.net/",
   email: "https://developers.cloudflare.com/email-service/get-started/send-emails/",
+  types: "https://docs.hetzner.com/cloud/servers/overview/",
+  locations: "https://docs.hetzner.com/cloud/general/locations/",
 };
 
-/** One listing may take this many requests; four listings stay within 20. */
+/** One listing may take this many requests; five listings stay within 25. */
 export const LIST_PAGES = 5;
 
 export interface Kind {
@@ -57,14 +60,27 @@ export interface Kind {
   inStock: boolean;
 }
 
+/** A location with what a person knows it by. */
+export interface Place {
+  name: string;
+  city: string;
+  country: string;
+  /** Hetzner's network zone, such as eu-central. */
+  zone: string;
+}
+
 /** What the form offers to choose from. */
 export interface Project {
   kinds: Kind[];
   locations: string[];
+  /** The same locations with city, country and zone, in the same order. */
+  places: Place[];
   images: string[];
   sshKeys: string[];
   servers: string[];
 }
+
+const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 
 const names = (entries: Json[]): string[] =>
   entries.map((entry) => entry.name).filter((name): name is string => typeof name === "string");
@@ -101,15 +117,22 @@ export function kinds(all: Json[]): Kind[] {
   return found.sort((left, right) => compareDecimal(left.price, right.price));
 }
 
-/** Everything the form lists, in four listings. A project too large for them is an error, not a partial list. */
+/** Everything the form lists, in five listings. A project too large for them is an error, not a partial list. */
 export async function readProject(api: Hetzner): Promise<Project> {
   const found = kinds(await listAll(api, "/server_types", "server_types", {}, LIST_PAGES));
   const sshKeys = names(await listAll(api, "/ssh_keys", "ssh_keys", {}, LIST_PAGES));
   const servers = names(await listAll(api, "/servers", "servers", {}, LIST_PAGES));
   const images = names(await listAll(api, "/images", "images", { type: "system", status: "available" }, LIST_PAGES));
+  const described = await listAll(api, "/locations", "locations", {}, LIST_PAGES);
+  const locations = [...new Set(found.flatMap((kind) => kind.locations))];
+  const places = locations.map((name): Place => {
+    const place = described.find((entry) => entry.name === name);
+    return { name, city: text(place?.city), country: text(place?.country), zone: text(place?.network_zone) };
+  });
   return {
     kinds: found,
-    locations: [...new Set(found.flatMap((kind) => kind.locations))],
+    locations,
+    places,
     images: [...new Set(images)].sort(),
     sshKeys,
     servers,
@@ -138,7 +161,6 @@ export interface Row {
   deprecated: boolean;
 }
 
-const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 
 /** One row per type and location that has a price, from the listings of types and locations. */
@@ -200,7 +222,7 @@ export async function telegramChat(transport: Transport, botToken: string): Prom
 const one = (form: Form, field: string): string => (form[field]?.[0] ?? "").trim();
 
 /** The names behind the fields `prefix:name` that carry a rank, lowest rank first. */
-function ranked(form: Form, prefix: string): string[] {
+export function ranked(form: Form, prefix: string): string[] {
   return Object.keys(form)
     .filter((field) => field.startsWith(`${prefix}:`) && one(form, field) !== "")
     .map((field) => ({ name: field.slice(prefix.length + 1), rank: Number(one(form, field)) }))
@@ -263,4 +285,75 @@ export function toRecord(form: Form, stored: Settings): Settings {
     else next[PREFIX + setting] = typed;
   }
   return next;
+}
+
+/** The steps of the wizard that save settings, and the settings each one owns. */
+export type Step = 2 | 3 | 4 | 5 | 6;
+
+export const NOTIFY_SETTINGS = [
+  "NOTIFY",
+  "TELEGRAM_BOT_TOKEN",
+  "TELEGRAM_CHAT_ID",
+  "NTFY_URL",
+  "NTFY_TOKEN",
+  "PUSHOVER_TOKEN",
+  "PUSHOVER_USER",
+  "EMAIL_API_TOKEN",
+  "EMAIL_ACCOUNT_ID",
+  "EMAIL_FROM",
+  "EMAIL_TO",
+];
+
+export const STEP_SETTINGS: Record<Step, string[]> = {
+  2: ["TYPES"],
+  3: ["LOCATIONS"],
+  4: ["NAME", "IMAGE", "SSH_KEYS", "PROJECT_MARKER"],
+  5: NOTIFY_SETTINGS,
+  6: ["INTERVAL", "DAILY_REPORT", "REPORT_TIME", "TIME_ZONE", "SERVER_DETAILS", "OVERCAP_REMIND", "USER_DATA"],
+};
+
+/** The stored record with only `settings` taken from `posted`: a setting it does not have is removed. */
+export function only(stored: Settings, posted: Settings, settings: string[]): Settings {
+  const next: Settings = { ...stored };
+  for (const setting of settings) {
+    const key = PREFIX + setting;
+    if (posted[key] === undefined) delete next[key];
+    else next[key] = posted[key];
+  }
+  return next;
+}
+
+/**
+ * The favourite locations after one press of a button: `up:fsn1`, `down:fsn1`, `remove:fsn1`
+ * or `add:fsn1`. A move past either end, or of a name not in the list, changes nothing.
+ */
+export function reorder(order: string[], press: string, known: string[]): string[] {
+  const [verb = "", name = ""] = press.split(":");
+  const next = [...order];
+  const at = next.indexOf(name);
+  if (verb === "add" && at < 0 && known.includes(name)) next.push(name);
+  if (verb === "remove" && at >= 0) next.splice(at, 1);
+  if ((verb === "up" && at > 0) || (verb === "down" && at >= 0 && at < next.length - 1)) {
+    const other = verb === "up" ? at - 1 : at + 1;
+    [next[at], next[other]] = [next[other] as string, next[at] as string];
+  }
+  return next;
+}
+
+/** The newest Ubuntu release with long-term support among the images, if there is one. */
+export function recommendedImage(images: string[]): string | undefined {
+  const lts = images
+    .map((name) => /^ubuntu-(\d{2})\.04$/.exec(name))
+    .filter((match): match is RegExpExecArray => match !== null && Number(match[1]) % 2 === 0)
+    .sort((left, right) => Number(right[1]) - Number(left[1]));
+  return lts[0]?.[0];
+}
+
+/** The network zones that suit a browser in this time zone, nearest first. */
+export function zonesFor(timeZone: string | undefined): string[] {
+  const region = (timeZone ?? "").split("/")[0];
+  if (region === "Europe" || region === "Africa") return ["eu-central"];
+  if (region === "America") return ["us-east", "us-west"];
+  if (region === "Asia" || region === "Australia" || region === "Pacific") return ["ap-southeast"];
+  return [];
 }

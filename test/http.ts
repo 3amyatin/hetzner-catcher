@@ -15,11 +15,12 @@ export interface Options {
   settings?: Record<string, unknown>;
   /** What Cloudflare knows about the visitor, such as its time zone. */
   cf?: Record<string, unknown>;
+  headers?: Record<string, string>;
 }
 
 /** One request to the Worker, as a browser on its own page sends it. */
 export function call(path: string, options: Options = {}): Promise<Response> {
-  const headers = new Headers();
+  const headers = new Headers(options.headers);
   if (options.cookie) headers.set("Cookie", options.cookie);
   const method = options.method ?? (options.form ? "POST" : "GET");
   if (method !== "GET" && options.origin !== null) headers.set("Origin", options.origin ?? ORIGIN);

@@ -127,7 +127,12 @@ suite("arming and polling", () => {
   });
 
   it("tells at once when an offer above the cap appears anew, and never reminds when set to 0", async () => {
-    await settings({ HETZNER_CATCHER_OVERCAP_REMIND: "0", HETZNER_CATCHER_SERVER_DETAILS: "off" });
+    // No daily report: five hours later it could fall due, depending on the hour the tests run.
+    await settings({
+      HETZNER_CATCHER_OVERCAP_REMIND: "0",
+      HETZNER_CATCHER_SERVER_DETAILS: "off",
+      HETZNER_CATCHER_DAILY_REPORT: "off",
+    });
     await catcher().arm();
     await alarm();
     fake.types.set("cx43", serverType("cx43", "x86", "17.50", ["nbg1"]));
@@ -288,7 +293,7 @@ suite("the purchase", () => {
     expect(view.state.follow).toMatchObject({ id: 5, status: "running", waited: 0 });
     expect(view.alarmAt).toBe(clock + 5_000);
     expect(fake.messages).toHaveLength(2);
-    expect(await catcher().reset()).toMatchObject({ ok: false, message: "the create action is still being followed" });
+    expect(await catcher().reset()).toMatchObject({ ok: false, message: "The new server is still being created." });
 
     view = await alarm();
     expect(view.state.follow).toMatchObject({ waited: 5 });
@@ -299,15 +304,25 @@ suite("the purchase", () => {
     expect(view.alarmAt).toBeNull();
     expect(fake.messages.at(-1)).toContain("create action: success");
     expect(fake.orders()).toHaveLength(1);
-    // The token has no use any more: the settings went with the last message.
-    expect(view.settings).toEqual({ present: false, errors: [] });
-    expect(lines(view)[0]).toBe("settings deleted: the purchase is settled");
-    expect((await storage()).settings).toBeUndefined();
+    // The token has no use any more: it went with the last message. The rest fills the next search.
+    expect(view.settings.present).toBe(true);
+    expect(view.settings.errors.join()).toContain("HETZNER_CATCHER_HCLOUD_TOKEN");
+    expect(lines(view)[0]).toBe("Hetzner token deleted: the purchase is settled");
+    const kept = (await storage()).settings;
+    expect(kept).not.toHaveProperty("HETZNER_CATCHER_HCLOUD_TOKEN");
+    expect(kept).toMatchObject({
+      HETZNER_CATCHER_NAME: "target-2",
+      HETZNER_CATCHER_TYPES: SETTINGS.HETZNER_CATCHER_TYPES,
+    });
+    // History keeps the purchase with its run.
+    const [run] = await catcher().history();
+    expect(run).toMatchObject({ run: 1, outcome: "bought", result: { server_type: "cx43", location: "nbg1" } });
+    expect(run?.wanted).toEqual(CONFIG.types);
 
     const before = fake.requests.length;
     expect(await runDurableObjectAlarm(catcher())).toBe(false);
     await catcher().watchdog();
-    expect(await catcher().arm()).toEqual({ ok: false, message: "the catcher is already bought" });
+    expect(await catcher().arm()).toMatchObject({ ok: false, message: "A server was bought: clear the result first." });
     expect(fake.requests).toHaveLength(before);
     expect((await catcher().view()).alarmAt).toBeNull();
   });
@@ -339,15 +354,18 @@ suite("the purchase", () => {
     await catcher().arm();
     stock();
     await alarm(2);
-    expect(await catcher().reset()).toEqual({ ok: true, message: "Back to idle." });
+    expect(await catcher().reset()).toMatchObject({ ok: true, message: "Cleared. Ready for the next search." });
     expect((await catcher().view()).state).toMatchObject({ phase: "idle" });
     expect((await catcher().view()).state.result).toBeUndefined();
-    // The settings went with the purchase, so an Arm needs the setup again.
+    // The token went with the purchase, so an Arm needs it again.
     expect(await catcher().arm()).toMatchObject({
       ok: false,
-      message: expect.stringContaining("configuration has errors"),
+      message: expect.stringContaining("not complete yet"),
     });
-    await settings();
+    await settings({
+      HETZNER_CATCHER_HCLOUD_TOKEN: SETTINGS.HETZNER_CATCHER_HCLOUD_TOKEN,
+      HETZNER_CATCHER_NAME: "target",
+    });
     await catcher().arm();
     expect((await alarm()).state).toMatchObject({ phase: "bought" });
     expect(fake.orders()).toHaveLength(1);
@@ -363,14 +381,14 @@ suite("stopping", () => {
     expect(view.state.reason).toContain("already exists");
     expect(view.alarmAt).toBeNull();
     expect(fake.orders()).toEqual([]);
-    expect(await catcher().disarm()).toEqual({ ok: false, message: "the catcher is not armed" });
+    expect(await catcher().disarm()).toMatchObject({ ok: false, message: "The catcher is not watching." });
     expect(await catcher().arm()).toMatchObject({ ok: true });
     expect((await catcher().view()).state).toMatchObject({ phase: "armed", run: 2 });
     expect((await catcher().view()).state.reason).toBeUndefined();
   });
 
   it("forgets a stop on request", async () => {
-    expect(await catcher().reset()).toEqual({ ok: false, message: "there is no result to forget" });
+    expect(await catcher().reset()).toMatchObject({ ok: false, message: "There is no result to clear." });
     fake.addServer("target");
     await catcher().arm();
     await alarm();
@@ -433,7 +451,10 @@ suite("stopping", () => {
     const before = fake.requests.length;
     await settings({ HETZNER_CATCHER_NAME: "Not A Name" });
     const view = await alarm();
-    expect(view.state).toMatchObject({ phase: "stopped", reason: expect.stringContaining("configuration has errors") });
+    expect(view.state).toMatchObject({
+      phase: "stopped",
+      reason: expect.stringContaining("settings became incomplete"),
+    });
     expect(view.alarmAt).toBeNull();
     expect(fake.requests).toHaveLength(before);
   });
@@ -441,7 +462,7 @@ suite("stopping", () => {
   it("refuses every action that needs the settings while they are invalid", async () => {
     await settings({ HETZNER_CATCHER_TYPES: "cx43" });
     for (const answer of [await catcher().arm(), await catcher().preflight(), await catcher().rehearse()]) {
-      expect(answer).toMatchObject({ ok: false, message: expect.stringContaining("configuration has errors") });
+      expect(answer).toMatchObject({ ok: false, message: expect.stringContaining("not complete yet") });
     }
     expect(await catcher().view()).toMatchObject({ state: { phase: "idle" }, alarmAt: null });
     expect(fake.requests).toEqual([]);
@@ -501,21 +522,21 @@ suite("the alarm chain", () => {
 
 suite("preflight and rehearsal", () => {
   it("keeps the preflight report", async () => {
-    expect(await catcher().preflight()).toEqual({ ok: true, message: "Preflight passed." });
+    expect(await catcher().preflight()).toMatchObject({ ok: true, message: "Test passed." });
     const view = await catcher().view();
     expect(view.state.report).toMatchObject({ title: "Preflight", passed: true, at: clock });
     expect(view.state.report?.lines).toContain("ok   SSH key deploy-key exists");
     expect(fake.messages).toHaveLength(1);
     fake.sshKeys = [];
-    expect(await catcher().preflight()).toEqual({ ok: false, message: "Preflight failed; see the report." });
+    expect(await catcher().preflight()).toMatchObject({ ok: false, message: "Test failed; see the report." });
   });
 
   it("rehearses in stages, one alarm each, and keeps the report", async () => {
     fake.types.set("cx23", serverType("cx23", "x86", "5.49", LOCATIONS));
     expect(await catcher().rehearse()).toMatchObject({ ok: true });
-    expect(await catcher().rehearse()).toEqual({ ok: false, message: "the rehearsal is already running" });
-    expect(await catcher().arm()).toEqual({ ok: false, message: "the rehearsal is still running" });
-    expect(await catcher().preflight()).toEqual({ ok: false, message: "the rehearsal is still running" });
+    expect(await catcher().rehearse()).toMatchObject({ ok: false, message: "The paid test order is still running." });
+    expect(await catcher().arm()).toMatchObject({ ok: false, message: "The paid test order is still running." });
+    expect(await catcher().preflight()).toMatchObject({ ok: false, message: "The paid test order is still running." });
 
     let view = await alarm();
     expect(view.state.job).toMatchObject({ stage: "follow", server: 1001 });
@@ -537,7 +558,7 @@ suite("preflight and rehearsal", () => {
 
   it("refuses a rehearsal while the catcher is armed", async () => {
     await catcher().arm();
-    expect(await catcher().rehearse()).toEqual({ ok: false, message: "disarm the catcher before a rehearsal" });
+    expect(await catcher().rehearse()).toMatchObject({ ok: false, message: expect.stringContaining("Pause first") });
   });
 
   it("drops a rehearsal when the settings turn invalid", async () => {

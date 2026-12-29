@@ -1,7 +1,10 @@
 import { expect, it, describe as suite } from "vitest";
 import { type Offer, type Result, show } from "../src/catcher";
-import type { State, View } from "../src/object";
-import { statusPage } from "../src/page";
+import { fill, type Lang, pick, t, table } from "../src/i18n";
+import type { Run, Servers, State, View } from "../src/object";
+import { applyFilter, historyPage, readFilter, serversPage, statusPage } from "../src/page";
+import { nextName, offers, type Row } from "../src/wizard";
+import { LOCATIONS, PLACES, serverType } from "./fake-cloud";
 import { CONFIG } from "./helpers";
 
 const NOW = Date.UTC(2026, 0, 2, 3, 4, 5);
@@ -9,7 +12,7 @@ const NOW = Date.UTC(2026, 0, 2, 3, 4, 5);
 const VALID: View["settings"] = { present: true, errors: [], shown: show(CONFIG) };
 const INVALID: View["settings"] = { present: true, errors: ["HETZNER_CATCHER_NAME is missing"] };
 
-function render(state: Partial<State>, extra: Partial<View> = {}, settings = VALID): string {
+function render(state: Partial<State>, extra: Partial<View> = {}, settings = VALID, lang: Lang = "en"): string {
   const view: View = {
     state: { phase: "idle", run: 0, polls: 0, ...state },
     events: [],
@@ -18,7 +21,7 @@ function render(state: Partial<State>, extra: Partial<View> = {}, settings = VAL
     settings,
     ...extra,
   };
-  return statusPage(view);
+  return statusPage(lang, view);
 }
 
 const offer = (type: string, location: string, orderable: boolean, price: string, within = true): Offer => ({
@@ -43,48 +46,63 @@ const result: Result = {
 };
 
 suite("the status page", () => {
-  it("shows every kind of cell in the stock table", () => {
+  it("shows every kind of chip, and an offer above the limit", () => {
     const picture = [
       offer("cx43", "nbg1", true, "15.99"),
       offer("cx43", "fsn1", false, "15.99"),
       offer("cax31", "nbg1", true, "25.004", false),
     ];
     const page = render({ phase: "armed", polls: 3, picture, lastPollAt: NOW - 200_000, armedAt: NOW - 7_200_000 });
-    expect(page).toContain('<td class="cell in"><b>in stock</b>15.99 EUR</td>');
-    expect(page).toContain('<td class="cell"><b>out of stock</b>15.99 EUR</td>');
-    expect(page).toContain('<td class="cell over"><b>above cap</b>25.00 EUR</td>');
-    expect(page).toContain('<td class="cell">not offered</td>');
-    expect(page).toContain("as of 2026-01-02 03:00:45 UTC");
-    expect(page).toContain("last poll <b>3 min ago");
-    expect(page).toContain("armed <b>2.0 h ago");
+    expect(page).toContain('<span class="chip ok">nbg1 · available</span>');
+    expect(page).toContain('<span class="chip">fsn1 · sold out</span>');
+    expect(page).toContain('<span class="chip warn">nbg1 · above limit</span>');
+    expect(page).toContain('<span class="chip">hel1 · not offered</span>');
+    expect(page).toContain("Stock as of 2026-01-02 03:00 UTC.");
+    expect(page).toContain("Checked 3 times, last 3 min ago.");
+    expect(page).toContain("Available, but above your limit:");
+    expect(page).toContain("cax31 nbg1 25.00 EUR");
+    expect(page).toContain("Pause first to change a limit.");
+    expect(page).toContain('<li class="step now"><span>3</span>Watching</li>');
+    expect(render({ phase: "idle", picture })).toContain('<a class="btn" href="/setup">Change limit</a>');
   });
 
-  it("shows a failed poll", () => {
-    const page = render({ phase: "armed", polls: 2, lastError: "503 service_error" });
-    expect(page).toContain("last poll failed, retrying: 503 service_error");
+  it("shows a failed check", () => {
+    const page = render({ phase: "armed", polls: 2, lastPollAt: NOW - 1000, lastError: "503 service_error" });
+    expect(page).toContain("The last check failed and is retried: 503 service_error");
   });
 
-  it("shows the purchase, and the button to forget it only when the action is over", () => {
+  it("shows the purchase, and the way to a new search only when the server is ready", () => {
     const following = render({ phase: "bought", result, follow: { id: 5, status: "running", waited: 5 } });
-    expect(following).toContain("Bought <b");
-    expect(following).toContain("create action <b>running</b>");
+    expect(following).toContain("Your server target is being created");
+    expect(following).toContain("cx43 in fsn1, 15.99 EUR per month net. IPv4 203.0.113.7.");
     expect(following).not.toContain('action="/reset"');
     expect(following).toContain("http-equiv");
     const done = render({ phase: "bought", result: { ...result, action: "success" } });
-    expect(done).toContain("create action <b>success</b>");
+    expect(done).toContain("Your server target is ready");
+    expect(done).toContain("your other settings are kept for the next search");
     expect(done).toContain('action="/reset"');
     expect(done).not.toContain('action="/arm"');
     expect(done).not.toContain("http-equiv");
+    expect(done).toContain('<li class="step done"><span>✓</span>Server ready</li>');
   });
 
-  it("shows a stop with its reason and lets the operator arm again or forget it", () => {
+  it("shows a stop with its reason and lets the owner start again or clear it", () => {
     const page = render({ phase: "stopped", reason: "401 unauthorized" });
-    expect(page).toContain("Stopped without an order: 401 unauthorized");
+    expect(page).toContain("Stopped without buying");
+    expect(page).toContain('<span lang="en">401 unauthorized</span>');
     expect(page).toContain('action="/arm"');
     expect(page).toContain('action="/reset"');
+    expect(page).toContain('action="/rehearsal"');
   });
 
-  it("escapes everything that comes from outside", () => {
+  it("shows a paid test order while it runs, and nothing to press", () => {
+    const page = render({ job: { stage: "order" } as unknown as State["job"] });
+    expect(page).toContain("Placing a paid test order");
+    expect(page).toContain("Stage: order.");
+    expect(page).not.toMatch(/action="\/(?!logout)/);
+  });
+
+  it("escapes everything that comes from outside, and folds the technical details", () => {
     const events = [{ at: NOW, line: '<script>alert("x")</script> & more' }];
     const report = { title: "Preflight", at: NOW, passed: false, lines: ["FAIL <img src=x>", "ok   fine"] };
     const page = render({ phase: "stopped", reason: "<b>bold</b>", report }, { events });
@@ -92,51 +110,225 @@ suite("the status page", () => {
     expect(page).not.toContain("<img");
     expect(page).not.toContain("<b>bold</b>");
     expect(page).toContain("&#60;script&#62;alert(&#34;x&#34;)&#60;/script&#62; &#38; more");
-    expect(page).toContain("Preflight failed, 2026-01-02 03:04:05 UTC");
+    expect(page).toContain("Test failed · 2026-01-02 03:04 UTC");
+    expect(page).toContain('<details class="card"><summary>Technical details</summary>');
+    const passed = render({ report: { title: "Rehearsal", at: NOW, passed: true, lines: [] } });
+    expect(passed).toContain("Paid test order passed");
+    expect(passed).toContain("<details><summary>Report</summary>");
   });
 
   it("works without usable settings", () => {
     const page = render({ phase: "armed" }, {}, INVALID);
-    expect(page).toContain("Watching.");
-    expect(page).toContain("HETZNER_CATCHER_NAME is missing");
+    expect(page).toContain("<h1>Watching</h1>");
     expect(page).not.toContain('action="/preflight"');
-    expect(render({}, {}, INVALID)).not.toContain("<table>");
+    const idle = render({}, {}, INVALID);
+    expect(idle).toContain("Finish the settings");
+    expect(idle).toContain("HETZNER_CATCHER_NAME is missing");
+    expect(idle).toContain('<a class="btn main" href="/setup">Continue the settings</a>');
+    expect(idle).not.toContain('class="type"');
   });
 
-  it("leads into the setup while nothing runs, and only then", () => {
+  it("leads into the setup while nothing runs", () => {
     const fresh = render({}, {}, { present: false, errors: [] });
-    expect(fresh).toContain("Not set up yet");
-    expect(fresh).toContain('<a class="button" href="/setup">Set up</a>');
-    expect(fresh).not.toContain("<dl>");
+    expect(fresh).toContain("Set up what to buy");
+    expect(fresh).toContain('<a class="btn main" href="/setup">Set up</a>');
     expect(fresh).not.toContain('action="/arm"');
-    expect(fresh).not.toContain('action="/setup/delete"');
-
-    const half = render({}, {}, INVALID);
-    expect(half).toContain("Continue the setup");
-    expect(half).toContain('action="/setup/delete"');
-
-    const ready = render({});
-    expect(ready).toContain('<a class="button quiet" href="/setup">Change</a>');
-    expect(ready).toContain('action="/setup/delete"');
-
-    const rehearsal = { stage: "order" } as unknown as State["job"];
-    const follow = { id: 5, status: "running", waited: 0 };
-    for (const busy of [
-      render({ phase: "armed" }),
-      render({ job: rehearsal }),
-      render({ phase: "bought", result, follow }),
-    ]) {
-      expect(busy).not.toContain("/setup");
-      expect(busy).toContain("The settings can be changed while the catcher is at rest.");
-    }
-
-    const after = render(
-      { phase: "bought", result: { ...result, action: "success" } },
-      {},
-      { present: false, errors: [] },
-    );
-    expect(after).toContain("The settings were deleted when the purchase was settled.");
+    expect(fresh).toContain('<li class="step now"><span>1</span>Settings</li>');
     const left = render({}, {}, { present: false, errors: ["HETZNER_CATCHER_NAME is still set on the Worker"] });
     expect(left).toContain("HETZNER_CATCHER_NAME is still set on the Worker");
+    const ready = render({ report: { title: "Preflight", at: NOW, passed: true, lines: [] } });
+    expect(ready).toContain('<li class="step done"><span>✓</span>Test</li>');
+  });
+
+  it("speaks German and Russian, and keeps the words of the catcher English", () => {
+    const de = render({ phase: "stopped", reason: "401 unauthorized" }, {}, VALID, "de");
+    expect(de).toContain('<html lang="de">');
+    expect(de).toContain("Ohne Kauf gestoppt");
+    expect(de).toContain("Beobachtung starten");
+    expect(de).toContain('<a href="/?lang=ru" hreflang="ru" lang="ru">RU</a>');
+    const ru = render({ phase: "armed", polls: 1, lastPollAt: NOW - 5000 }, {}, VALID, "ru");
+    expect(ru).toContain("Ищу для вас cx43, cax31");
+    expect(ru).toContain("последний раз 5 с назад");
+  });
+});
+
+suite("the texts", () => {
+  it("have the same placeholders in every language", () => {
+    const names = (text: string): string =>
+      [...text.matchAll(/\{(\w+)\}/g)]
+        .map(([, name]) => name)
+        .sort()
+        .join();
+    for (const [english, { de, ru }] of table()) {
+      expect(names(de), english).toBe(names(english));
+      expect(names(ru), english).toBe(names(english));
+      expect(de.trim(), english).not.toBe("");
+      expect(ru.trim(), english).not.toBe("");
+    }
+    expect(t("de", "{n} min", { n: 3 })).toBe("3 Min.");
+    expect(fill("{a} and {b}", { a: "x" })).toBe("x and {b}");
+  });
+
+  it("follow the cookie, then the browser, then English", () => {
+    expect(pick("ru", "de")).toBe("ru");
+    expect(pick("xx", "de-AT,de;q=0.9")).toBe("de");
+    expect(pick(undefined, "fr;q=1, ru;q=0.5, de;q=0.7")).toBe("de");
+    expect(pick(undefined, "ru;q=0, en")).toBe("en");
+    expect(pick(undefined, null)).toBe("en");
+  });
+});
+
+suite("the history page", () => {
+  const runs: Run[] = [
+    {
+      run: 3,
+      armedAt: NOW - 600_000,
+      endedAt: null,
+      wanted: [{ name: "cx33", cap: "6.00" }],
+      polls: 40,
+      outcome: "watching",
+    },
+    {
+      run: 2,
+      armedAt: NOW - 90_000_000,
+      endedAt: NOW - 3_000_000,
+      wanted: [{ name: "cx43", cap: "16.00" }],
+      polls: 900,
+      outcome: "bought",
+      result,
+    },
+    {
+      run: 1,
+      armedAt: NOW - 99_000_000,
+      endedAt: NOW - 98_000_000,
+      wanted: [],
+      polls: 2,
+      outcome: "stopped",
+      reason: "<i>gone</i>",
+    },
+  ];
+
+  it("lists every search with its outcome, newest first", () => {
+    const page = historyPage("en", runs, NOW);
+    expect(page).toContain('<span class="tag now">watching</span>');
+    expect(page).toContain("10 min");
+    expect(page).toContain("target: cx43 in fsn1, 15.99 EUR per month, IPv4 203.0.113.7");
+    expect(page).toContain("24.2 h");
+    expect(page).toContain("&#60;i&#62;gone&#60;/i&#62;");
+    expect(page.indexOf("cx33")).toBeLessThan(page.indexOf("cx43"));
+    expect(historyPage("ru", [], NOW)).toContain("Поисков ещё не было.");
+    expect(historyPage("de", [{ ...runs[0], armedAt: NOW - 200_000_000 } as Run], NOW)).toContain("2 Tage");
+  });
+});
+
+suite("the server list", () => {
+  const types = [
+    { ...serverType("cx23", "x86", "4.49", ["nbg1"]), cores: 2, memory: 4, disk: 40 },
+    { ...serverType("ccx13", "x86", "14.99", [], ["fsn1"]), cpu_type: "dedicated", cores: 2, memory: 8, disk: 80 },
+    { ...serverType("cax31", "arm", "20.99", ["hel1"], ["hel1"]), storage_type: "network" },
+    serverType("cx22", "x86", "3.99", ["nbg1"], ["nbg1"], { announced: "2025-01-01" }),
+  ];
+  const rows = offers(types, PLACES);
+  const list = (change: Partial<Servers & { step: "list" }> = {}, query = ""): string =>
+    serversPage(
+      "en",
+      { step: "list", rows, currency: "EUR", wanted: [{ name: "cx23", cap: "5.00" }], locked: false, ...change },
+      readFilter(new URLSearchParams(query)),
+      query,
+    );
+
+  it("has one row per type and location, with what the API says", () => {
+    expect(rows).toHaveLength(LOCATIONS.length + 1 + 1 + 1);
+    expect(rows.find((row) => row.type === "cax31")).toEqual({
+      type: "cax31",
+      architecture: "arm",
+      cpu: "shared",
+      cores: 8,
+      memory: 16,
+      disk: 160,
+      storage: "network",
+      traffic: 20,
+      monthly: "20.99",
+      hourly: "0.0288",
+      location: "hel1",
+      city: "Helsinki",
+      country: "FI",
+      orderable: true,
+      deprecated: false,
+    } satisfies Row);
+    expect(offers([{ name: "odd", prices: [{ location: "xyz1" }] }], [])[0]).toMatchObject({
+      monthly: "0",
+      city: "",
+      orderable: false,
+      cores: 0,
+      traffic: 0,
+    });
+  });
+
+  it("filters and sorts as the form says, and hides outdated types unless asked", () => {
+    const names = (query: string): string[] =>
+      applyFilter(rows, readFilter(new URLSearchParams(query))).map((row) => `${row.type}@${row.location}`);
+    expect(names("")).toEqual(["cx23@fsn1", "cx23@hel1", "cx23@nbg1", "ccx13@fsn1", "cax31@hel1"]);
+    expect(names("deprecated=on")[0]).toBe("cx22@nbg1");
+    expect(names("arch=arm")).toEqual(["cax31@hel1"]);
+    expect(names("cpu=dedicated")).toEqual(["ccx13@fsn1"]);
+    expect(names("location=nbg1")).toEqual(["cx23@nbg1"]);
+    expect(names("cores=8")).toEqual(["cax31@hel1"]);
+    expect(names("memory=8&sort=memory")).toEqual(["cax31@hel1", "ccx13@fsn1"]);
+    expect(names("disk=50&sort=disk")).toEqual(["cax31@hel1", "ccx13@fsn1"]);
+    expect(names("price=10")).toEqual(["cx23@fsn1", "cx23@hel1", "cx23@nbg1"]);
+    expect(names("orderable=on")).toEqual(["cx23@nbg1", "cax31@hel1"]);
+    expect(names("sort=cores")[0]).toBe("cax31@hel1");
+    expect(names("sort=name")[0]).toBe("cax31@hel1");
+    expect(readFilter(new URLSearchParams("price=abc&cores=-1&sort=evil"))).toMatchObject({
+      price: "",
+      cores: 0,
+      sort: "price",
+    });
+  });
+
+  it("marks the catch list and offers to add or remove a type", () => {
+    const page = list({}, "?arch=x86");
+    expect(page).toContain(
+      '<tr class="watched"><td><b class="mono">cx23</b><div class="small">on your list, limit 5.00</div>',
+    );
+    expect(page).toContain('action="/servers/remove"><input type="hidden" name="type" value="cx23">');
+    expect(page).toContain('action="/servers/add"><input type="hidden" name="type" value="ccx13">');
+    expect(page).toContain('<input type="hidden" name="back" value="?arch=x86">');
+    expect(page).toContain("Falkenstein, DE");
+    expect(page).toContain("x86 · dedicated");
+    expect(list()).toContain("160 GB ceph");
+    expect(page).toContain("4 of 6 offers.");
+    expect(page).not.toContain(" disabled title");
+    const locked = list({ locked: true });
+    expect(locked).toContain('disabled title="Pause first"');
+    expect(locked).toContain("The catch list can be changed once the catcher is paused.");
+    expect(list({}, "?cores=99")).toContain("Nothing matches these filters.");
+  });
+
+  it("asks for the token first, and shows why Hetzner could not be read", () => {
+    const filter = readFilter(new URLSearchParams());
+    const none = serversPage("de", { step: "token" }, filter, "");
+    expect(none).toContain('href="/setup/token"');
+    expect(none).toContain("Hetzner-Token eingeben");
+    const failed = serversPage(
+      "en",
+      {
+        step: "failed",
+        say: [{ text: "The server list could not be read from Hetzner: {why}.", values: { why: "timeout" } }],
+      },
+      filter,
+      "",
+    );
+    expect(failed).toContain("The server list could not be read from Hetzner: timeout.");
+  });
+});
+
+suite("the next server name", () => {
+  it("counts one up, or starts at 2", () => {
+    expect(nextName("web-2")).toBe("web-3");
+    expect(nextName("web-09")).toBe("web-10");
+    expect(nextName("node7")).toBe("node8");
+    expect(nextName("target")).toBe("target-2");
   });
 });

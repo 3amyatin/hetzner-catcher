@@ -46,7 +46,7 @@ export const LINKS = {
 };
 
 /** One listing may take this many requests; four listings stay within 20. */
-const LIST_PAGES = 5;
+export const LIST_PAGES = 5;
 
 export interface Kind {
   name: string;
@@ -114,6 +114,72 @@ export async function readProject(api: Hetzner): Promise<Project> {
     sshKeys,
     servers,
   };
+}
+
+/** One type in one location, as the server list shows it. */
+export interface Row {
+  type: string;
+  architecture: string;
+  /** shared or dedicated */
+  cpu: string;
+  cores: number;
+  memory: number;
+  disk: number;
+  /** local or network */
+  storage: string;
+  /** Included traffic in TB, or 0 when Hetzner does not say. */
+  traffic: number;
+  monthly: string;
+  hourly: string;
+  location: string;
+  city: string;
+  country: string;
+  orderable: boolean;
+  deprecated: boolean;
+}
+
+const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
+const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+/** One row per type and location that has a price, from the listings of types and locations. */
+export function offers(types: Json[], places: Json[]): Row[] {
+  const where = new Map(places.map((place) => [text(place.name), place]));
+  const rows: Row[] = [];
+  for (const entry of types) {
+    const carried = (Array.isArray(entry.locations) ? entry.locations : []) as Json[];
+    const prices = (Array.isArray(entry.prices) ? entry.prices : []) as Json[];
+    for (const offer of prices) {
+      const location = text(offer.location);
+      const place = carried.find((item) => item.name === location);
+      const city = where.get(location);
+      rows.push({
+        type: text(entry.name),
+        architecture: text(entry.architecture),
+        cpu: text(entry.cpu_type),
+        cores: count(entry.cores),
+        memory: count(entry.memory),
+        disk: count(entry.disk),
+        storage: text(entry.storage_type),
+        traffic: Math.round(count(Number(offer.included_traffic)) / 1e12),
+        monthly: text((offer.price_monthly as Json | undefined)?.net) || "0",
+        hourly: text((offer.price_hourly as Json | undefined)?.net) || "0",
+        location,
+        city: text(city?.city),
+        country: text(city?.country),
+        orderable: place?.available === true,
+        deprecated: Boolean(entry.deprecation) || Boolean(place?.deprecation),
+      });
+    }
+  }
+  return rows;
+}
+
+/** The name proposed for the next purchase: one higher at the end, or "-2" appended. */
+export function nextName(name: string): string {
+  const match = /^(.*?)(\d+)$/.exec(name);
+  if (!match) return `${name}-2`;
+  const [, stem, digits] = match as unknown as [string, string, string];
+  return `${stem}${String(Number(digits) + 1).padStart(digits.length, "0")}`;
 }
 
 /** The chat of the latest message the bot received, or undefined when there is none to be read. */

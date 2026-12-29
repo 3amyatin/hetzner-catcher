@@ -18,6 +18,7 @@ import {
   type Job,
   lastOccurrence,
   leftovers,
+  listAll,
   loadConfig,
   Notifier,
   newRehearsal,
@@ -35,8 +36,24 @@ import {
   step,
   Transient,
 } from "./catcher";
+import { fill, type Key, type Phrase } from "./i18n";
 import { runtime } from "./runtime";
-import { type Form, type Project, readProject, SECRETS, type Settings, telegramChat, toRecord } from "./wizard";
+import {
+  capFor,
+  type Form,
+  type Kind,
+  kinds,
+  LIST_PAGES,
+  nextName,
+  offers,
+  type Project,
+  type Row,
+  readProject,
+  SECRETS,
+  type Settings,
+  telegramChat,
+  toRecord,
+} from "./wizard";
 
 export type Phase = "idle" | "armed" | "bought" | "stopped";
 
@@ -81,16 +98,37 @@ export interface View {
   settings: { present: boolean; errors: string[]; shown?: Shown };
 }
 
+/** What an action answers: its phrases for the page to translate, and the same in English. */
 export interface Answer {
   ok: boolean;
   message: string;
+  say: Phrase[];
 }
+
+/** One search, from its Arm to its end, as the History page lists it. */
+export interface Run {
+  run: number;
+  armedAt: number;
+  endedAt: number | null;
+  wanted: { name: string; cap: string }[];
+  polls: number;
+  outcome: "watching" | "paused" | "stopped" | "bought";
+  /** The reason of a stop. */
+  reason?: string;
+  result?: Result;
+}
+
+/** What the server list needs: the rows, or why there are none. */
+export type Servers =
+  | { step: "token" }
+  | { step: "failed"; say: Phrase[] }
+  | { step: "list"; rows: Row[]; currency: string; wanted: { name: string; cap: string }[]; locked: boolean };
 
 /** What the setup pages need. `token` asks for the Hetzner token; `form` carries the lists. */
 export type Setup =
   | { step: "locked" }
   | { step: "token"; notice?: Answer }
-  | { step: "failed"; message: string }
+  | { step: "failed"; say: Phrase[] }
   | {
       step: "form";
       project: Project;
@@ -114,16 +152,38 @@ const EVENTS_KEPT = 200;
 const EVENTS_SHOWN = 60;
 const PICTURE_EVERY = 3_600_000;
 const HOUR = 3_600_000;
-const INVALID = "the configuration has errors; the status page lists them";
-const LOCKED = "Disarm first: the settings cannot change while the catcher is armed or an order is being followed.";
+const RUNS_SHOWN = 100;
+const INVALID = "the settings became incomplete; Settings lists what is missing";
+const INVALID_SAY: Key = "The settings are not complete yet: Settings lists what is missing.";
+const LOCKED: Key =
+  "Pause first: the settings cannot change while the catcher is watching or an order is being followed.";
 const CHANGED = "hetzner-catcher: the settings were changed on the status page.";
 const TOKEN = `${PREFIX}HCLOUD_TOKEN`;
 const CURRENCY = `${PREFIX}CURRENCY`;
 const TYPES = `${PREFIX}TYPES`;
 const LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 
-function refuse(message: string): Answer {
-  return { ok: false, message };
+function phrase(text: Key, values?: Record<string, string>): Phrase {
+  return values ? { text, values } : { text };
+}
+
+function answer(ok: boolean, ...say: Phrase[]): Answer {
+  return { ok, message: say.map((part) => fill(part.text, part.values)).join(" "), say };
+}
+
+function refuse(text: Key, values?: Record<string, string>): Answer {
+  return answer(false, phrase(text, values));
+}
+
+/** The wanted types of a stored record, in their order, as `name=cap` pairs say them. */
+function wantedTypes(record: Settings): { name: string; cap: string }[] {
+  const text = record[TYPES];
+  if (!text) return [];
+  return text
+    .split(",")
+    .map((pair) => pair.split("=").map((part) => part.trim()))
+    .filter(([name]) => name)
+    .map(([name, cap]) => ({ name: name as string, cap: cap ?? "" }));
 }
 
 /**
@@ -138,6 +198,10 @@ export class Catcher extends DurableObject<Env> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, line TEXT NOT NULL)",
     );
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS runs (run INTEGER PRIMARY KEY, armed_at INTEGER NOT NULL, ended_at INTEGER, " +
+        "wanted TEXT NOT NULL, polls INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL, detail TEXT)",
+    );
   }
 
   #state(): State {
@@ -145,10 +209,49 @@ export class Catcher extends DurableObject<Env> {
   }
 
   #change(change: (state: State) => void): State {
+    const before = this.#state();
     const state = this.#state();
     change(state);
     this.ctx.storage.kv.put("state", state);
+    this.#remember(before, state);
     return state;
+  }
+
+  /**
+   * The history follows the state: an Arm opens a row, leaving "armed" closes it, and a purchase
+   * is written to the row of its run whenever its record changes. Done here so no path is missed.
+   */
+  #remember(before: State, after: State): void {
+    const sql = this.ctx.storage.sql;
+    if (after.run !== before.run && after.phase === "armed") {
+      const wanted = this.#config()?.types ?? [];
+      sql.exec(
+        "INSERT OR REPLACE INTO runs (run, armed_at, wanted, outcome) VALUES (?, ?, ?, 'watching')",
+        after.run,
+        after.armedAt ?? runtime.now(),
+        JSON.stringify(wanted),
+      );
+    }
+    if (before.phase === "armed" && after.phase !== "armed" && after.run === before.run) {
+      const outcome = after.phase === "bought" ? "bought" : after.phase === "stopped" ? "stopped" : "paused";
+      const detail = after.phase === "stopped" ? (after.reason ?? null) : null;
+      sql.exec(
+        "UPDATE runs SET ended_at = ?, polls = ?, outcome = ?, detail = ? WHERE run = ?",
+        runtime.now(),
+        after.polls,
+        outcome,
+        detail,
+        after.run,
+      );
+    }
+    if (after.phase === "bought" && after.result && JSON.stringify(after.result) !== JSON.stringify(before.result)) {
+      sql.exec(
+        "UPDATE runs SET outcome = 'bought', ended_at = COALESCE(ended_at, ?), detail = ? WHERE run = ?",
+        runtime.now(),
+        JSON.stringify(after.result),
+        after.run,
+      );
+    }
   }
 
   #log = (line: string): void => {
@@ -179,17 +282,25 @@ export class Catcher extends DurableObject<Env> {
   }
 
   /** Store the settings, forget what was checked against the old ones, and tell the old channel of a change. */
-  async #store(next: Settings, before: Config | undefined): Promise<string> {
+  async #store(next: Settings, before: Config | undefined): Promise<Phrase[]> {
     const text = (record: Settings = {}): string => JSON.stringify(Object.entries(record).sort());
     const changed = text(next) !== text(this.#record());
     this.ctx.storage.kv.put("settings", next);
     this.#forgetChecks();
     this.#log(changed ? "settings saved" : "settings saved, unchanged");
-    if (!changed || !before || before.notify.channel === "none") return "";
+    if (!changed || !before || before.notify.channel === "none") return [];
     // One attempt: it is a warning for the owner in case somebody else holds the admin key.
     const notifier = new Notifier(before.notify, httpSend(runtime.fetch), runtime.sleep, this.#log);
     const told = await notifier.send(CHANGED, 1);
-    return ` The ${before.notify.channel} channel that was in force ${told ? "was told" : "could not be told"}.`;
+    const channel = before.notify.channel;
+    return [
+      phrase(
+        told
+          ? "The {channel} channel that was in force was told."
+          : "The {channel} channel that was in force could not be told.",
+        { channel },
+      ),
+    ];
   }
 
   #forgetChecks(): void {
@@ -199,9 +310,18 @@ export class Catcher extends DurableObject<Env> {
     });
   }
 
-  /** The token has no use once the purchase is settled, so it does not stay in storage. */
+  /**
+   * The token has no use once the purchase is settled, so it does not stay in storage. The other
+   * settings stay: they fill the form of the next search.
+   */
   #settled(): void {
-    if (this.ctx.storage.kv.delete("settings")) this.#log("settings deleted: the purchase is settled");
+    const record = this.#record();
+    if (!record || !(TOKEN in record)) return;
+    delete record[TOKEN];
+    const name = record[`${PREFIX}NAME`];
+    if (name) record[`${PREFIX}NAME`] = nextName(name);
+    this.ctx.storage.kv.put("settings", record);
+    this.#log("Hetzner token deleted: the purchase is settled");
   }
 
   #deps(config: Config): Deps {
@@ -244,9 +364,15 @@ export class Catcher extends DurableObject<Env> {
     try {
       currency = await accountCurrency(new Hetzner(token, httpSend(runtime.fetch)));
     } catch (error) {
-      if (error instanceof ApiError) return refuse(`Hetzner refused the token: ${error.status} ${error.code}.`);
-      if (error instanceof Transient) return refuse(`Hetzner could not be reached: ${error.message}. Try again.`);
-      return refuse(`The token could not be checked: unexpected ${errorName(error)}.`);
+      if (error instanceof ApiError) {
+        return refuse("Hetzner refused the token: {status} {code}.", {
+          status: String(error.status),
+          code: error.code,
+        });
+      }
+      if (error instanceof Transient)
+        return refuse("Hetzner could not be reached: {why}. Try again.", { why: error.message });
+      return refuse("The token could not be checked: unexpected {why}.", { why: errorName(error) });
     }
     // Hetzner was asked meanwhile, and the object served other requests: look again.
     if (running(this.#state())) return refuse(LOCKED);
@@ -257,8 +383,15 @@ export class Catcher extends DurableObject<Env> {
     if (dropped) delete next[TYPES];
     next[CURRENCY] = currency;
     const told = await this.#store(next, this.#config());
-    const prices = dropped ? ` The highest prices were in ${old} and were removed: choose them again.` : "";
-    return { ok: true, message: `The token works. Your account is billed in ${currency}.${prices}${told}` };
+    const prices = dropped
+      ? [phrase("The highest prices were in {old} and were removed: choose them again.", { old: old as string })]
+      : [];
+    return answer(
+      true,
+      phrase("The token works. Your account is billed in {currency}.", { currency }),
+      ...prices,
+      ...told,
+    );
   }
 
   /** Step two: the lists of the project, and what is stored. */
@@ -272,11 +405,17 @@ export class Catcher extends DurableObject<Env> {
       project = await readProject(new Hetzner(token, httpSend(runtime.fetch)));
     } catch (error) {
       if (error instanceof ApiError) {
-        const message = `Hetzner refuses the stored token: ${error.status} ${error.code}. Enter a new one.`;
-        return { step: "token", notice: refuse(message) };
+        const values = { status: String(error.status), code: error.code };
+        return {
+          step: "token",
+          notice: refuse("Hetzner refuses the stored token: {status} {code}. Enter a new one.", values),
+        };
       }
       const why = error instanceof Transient ? error.message : `unexpected ${errorName(error)}`;
-      return { step: "failed", message: `The project could not be read from Hetzner: ${why}. Nothing was changed.` };
+      return {
+        step: "failed",
+        say: [phrase("The project could not be read from Hetzner: {why}. Nothing was changed.", { why })],
+      };
     }
     const values: Record<string, string> = {};
     const secrets: string[] = [];
@@ -315,12 +454,129 @@ export class Catcher extends DurableObject<Env> {
     const told = await this.#store(next, this.#config());
     if (form.find) {
       return chat
-        ? { ok: true, message: `Saved. Found your chat: ${chat}.${told}` }
-        : refuse(`Saved. No message to your bot was found: send it one and try again, or type the chat id.${told}`);
+        ? answer(true, phrase("Saved. Found your chat: {chat}.", { chat }), ...told)
+        : answer(
+            false,
+            phrase("Saved. No message to your bot was found: send it one and try again, or type the chat id."),
+            ...told,
+          );
     }
     return "config" in loadConfig(next)
-      ? { ok: true, message: `Settings saved.${told}` }
-      : refuse(`Saved, but the settings are not usable yet.${told}`);
+      ? answer(true, phrase("Settings saved."), ...told)
+      : answer(false, phrase("Saved, but the settings are not usable yet."), ...told);
+  }
+
+  /** The searches, newest first. */
+  async history(): Promise<Run[]> {
+    type Stored = {
+      run: number;
+      armed_at: number;
+      ended_at: number | null;
+      wanted: string;
+      polls: number;
+      outcome: string;
+      detail: string | null;
+    };
+    return this.ctx.storage.sql
+      .exec<Stored>("SELECT * FROM runs ORDER BY run DESC LIMIT ?", RUNS_SHOWN)
+      .toArray()
+      .map((row) => {
+        const run: Run = {
+          run: row.run,
+          armedAt: row.armed_at,
+          endedAt: row.ended_at,
+          wanted: JSON.parse(row.wanted),
+          polls: row.polls,
+          outcome: row.outcome as Run["outcome"],
+        };
+        if (row.outcome === "bought" && row.detail) run.result = JSON.parse(row.detail) as Result;
+        if (row.outcome === "stopped" && row.detail) run.reason = row.detail;
+        return run;
+      });
+  }
+
+  /** Every type in every location, read with the stored token. Only GET requests. */
+  async servers(): Promise<Servers> {
+    const record = this.#record();
+    const token = record?.[TOKEN];
+    if (!record || !token) return { step: "token" };
+    const api = new Hetzner(token, httpSend(runtime.fetch));
+    let rows: Row[];
+    try {
+      const types = await listAll(api, "/server_types", "server_types", {}, LIST_PAGES);
+      const places = await listAll(api, "/locations", "locations", {}, LIST_PAGES);
+      rows = offers(types, places);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        const values = { status: String(error.status), code: error.code };
+        return {
+          step: "failed",
+          say: [phrase("Hetzner refuses the stored token: {status} {code}. Enter a new one.", values)],
+        };
+      }
+      const why = error instanceof Transient ? error.message : `unexpected ${errorName(error)}`;
+      return { step: "failed", say: [phrase("The server list could not be read from Hetzner: {why}.", { why })] };
+    }
+    return {
+      step: "list",
+      rows,
+      currency: record[CURRENCY] ?? "",
+      wanted: wantedTypes(record),
+      locked: running(this.#state()),
+    };
+  }
+
+  /**
+   * Put a type on the catch list or take it off. A new one goes last, with today's price as its
+   * cap; the cap is changed in the settings form. Only the wanted types change.
+   */
+  async catchList(type: string, add: boolean): Promise<Answer> {
+    if (running(this.#state())) return refuse(LOCKED);
+    const record = this.#record();
+    const token = record?.[TOKEN];
+    if (!record || !token) return refuse("Enter the Hetzner API token first.");
+    const wanted = wantedTypes(record);
+    const listed = wanted.some((entry) => entry.name === type);
+    let next: { name: string; cap: string }[];
+    if (add) {
+      if (listed) return refuse("{type} is already on the catch list.", { type });
+      let found: Kind | undefined;
+      try {
+        found = kinds(
+          await listAll(new Hetzner(token, httpSend(runtime.fetch)), "/server_types", "server_types", {}, LIST_PAGES),
+        ).find((kind) => kind.name === type);
+      } catch (error) {
+        const why =
+          error instanceof ApiError
+            ? `${error.status} ${error.code}`
+            : error instanceof Transient
+              ? error.message
+              : `unexpected ${errorName(error)}`;
+        return refuse("The server list could not be read from Hetzner: {why}.", { why });
+      }
+      if (!found) return refuse("Hetzner offers no type {type} that can be ordered.", { type });
+      // Hetzner was asked meanwhile, and the object served other requests: look again.
+      if (running(this.#state())) return refuse(LOCKED);
+      next = [...wanted, { name: type, cap: capFor(found.price) }];
+    } else {
+      if (!listed) return refuse("{type} is not on the catch list.", { type });
+      next = wanted.filter((entry) => entry.name !== type);
+      if (next.length === 0)
+        return refuse("{type} is the only type on the catch list: add another before removing it.", { type });
+    }
+    const changed: Settings = {
+      ...(this.#record() ?? record),
+      [TYPES]: next.map((entry) => `${entry.name}=${entry.cap}`).join(","),
+    };
+    const told = await this.#store(changed, this.#config());
+    const done = add
+      ? phrase("{type} is on the catch list, up to {cap} {currency} per month. Change the limit in Settings.", {
+          type,
+          cap: next.at(-1)?.cap ?? "",
+          currency: record[CURRENCY] ?? "",
+        })
+      : phrase("{type} is off the catch list.", { type });
+    return answer(true, done, ...told);
   }
 
   async deleteSettings(): Promise<Answer> {
@@ -328,28 +584,29 @@ export class Catcher extends DurableObject<Env> {
     if (!this.ctx.storage.kv.delete("settings")) return refuse("There are no settings to delete.");
     this.#forgetChecks();
     this.#log("settings deleted");
-    return {
-      ok: true,
-      message: "Settings deleted, the Hetzner token included. Revoke the token if it is of no more use.",
-    };
+    return answer(
+      true,
+      phrase("Settings deleted, the Hetzner token included. Revoke the token if it is of no more use."),
+    );
   }
 
   async preflight(): Promise<Answer> {
     const config = this.#config();
-    if (!config) return refuse(INVALID);
-    if (this.#state().job) return refuse("the rehearsal is still running");
+    if (!config) return refuse(INVALID_SAY);
+    if (this.#state().job) return refuse("The paid test order is still running.");
     const report = await preflight(this.#deps(config), config);
     this.#change((state) => {
       state.report = { title: "Preflight", at: runtime.now(), ...report };
     });
-    return { ok: report.passed, message: report.passed ? "Preflight passed." : "Preflight failed; see the report." };
+    return answer(report.passed, phrase(report.passed ? "Test passed." : "Test failed; see the report."));
   }
 
   async arm(): Promise<Answer> {
     const state = this.#state();
-    if (state.job) return refuse("the rehearsal is still running");
-    if (state.phase !== "idle" && state.phase !== "stopped") return refuse(`the catcher is already ${state.phase}`);
-    if (!this.#config()) return refuse(INVALID);
+    if (state.job) return refuse("The paid test order is still running.");
+    if (state.phase === "armed") return refuse("The catcher is already watching.");
+    if (state.phase === "bought") return refuse("A server was bought: clear the result first.");
+    if (!this.#config()) return refuse(INVALID_SAY);
     this.#change((next) => {
       next.phase = "armed";
       next.run += 1;
@@ -362,43 +619,44 @@ export class Catcher extends DurableObject<Env> {
     });
     this.#log("arm requested");
     await this.ctx.storage.setAlarm(runtime.now());
-    return { ok: true, message: "Armed. The start checks run now, before the first poll." };
+    return answer(true, phrase("Watching. The start checks run now, before the first look at the stock."));
   }
 
   async disarm(): Promise<Answer> {
-    if (this.#state().phase !== "armed") return refuse("the catcher is not armed");
+    if (this.#state().phase !== "armed") return refuse("The catcher is not watching.");
     this.#change((state) => {
       state.phase = "idle";
     });
     await this.ctx.storage.deleteAlarm();
     this.#log("disarmed");
-    return { ok: true, message: "Disarmed. Nothing is ordered until you arm it again." };
+    return answer(true, phrase("Paused. Nothing is ordered until you start watching again."));
   }
 
   /** Forget a result, bought or stopped. An Arm afterwards finds a server that still exists. */
   async reset(): Promise<Answer> {
     const state = this.#state();
-    if (state.phase !== "bought" && state.phase !== "stopped") return refuse("there is no result to forget");
-    if (state.follow) return refuse("the create action is still being followed");
+    if (state.phase !== "bought" && state.phase !== "stopped") return refuse("There is no result to clear.");
+    if (state.follow) return refuse("The new server is still being created.");
     this.#change((next) => {
       next.phase = "idle";
       next.result = next.reason = next.verified = undefined;
     });
     this.#log("result forgotten");
-    return { ok: true, message: "Back to idle." };
+    return answer(true, phrase("Cleared. Ready for the next search."));
   }
 
   async rehearse(): Promise<Answer> {
     const state = this.#state();
-    if (state.job) return refuse("the rehearsal is already running");
-    if (state.phase === "armed" || state.follow) return refuse("disarm the catcher before a rehearsal");
-    if (!this.#config()) return refuse(INVALID);
+    if (state.job) return refuse("The paid test order is still running.");
+    if (state.phase === "armed" || state.follow)
+      return refuse("Pause first: a paid test order cannot run while the catcher is watching.");
+    if (!this.#config()) return refuse(INVALID_SAY);
     this.#change((next) => {
       next.job = newRehearsal();
     });
     this.#log("rehearsal requested");
     await this.ctx.storage.setAlarm(runtime.now());
-    return { ok: true, message: "Rehearsal started: one paid order, deleted right away. The report follows." };
+    return answer(true, phrase("Paid test order started: one real order, deleted right away. The report follows."));
   }
 
   /** Called by the cron trigger. An alarm that got lost is the only way the catcher could stall. */

@@ -51,7 +51,7 @@ suite("without a session", () => {
   it("refuses a wrong key, a forged session and an expired one", async () => {
     const wrong = await call("/login", { form: { key: "x".repeat(ADMIN_KEY.length) } });
     expect(wrong.status).toBe(401);
-    expect(await wrong.text()).toContain("That is not the admin key.");
+    expect(await wrong.text()).toContain("That is not the password.");
     expect((await call("/login", { form: {} })).status).toBe(401);
 
     const cookie = await signIn();
@@ -106,7 +106,14 @@ suite("with a session", () => {
     expect(response.headers.get("Referrer-Policy")).toBe("same-origin");
     expect(response.headers.get("X-Frame-Options")).toBe("DENY");
     const page = await response.text();
-    for (const expected of ["idle", "cx43", "up to 16.00", "not polled yet", "deploy-key", 'action="/arm"']) {
+    for (const expected of [
+      "Ready to start watching",
+      "cx43",
+      "limit 16.00 EUR",
+      "Stock is shown once",
+      "deploy-key",
+      'action="/arm"',
+    ]) {
       expect(page).toContain(expected);
     }
     for (const secret of [CONFIG.token, "bot-secret", ADMIN_KEY, "cloud-config"]) {
@@ -134,19 +141,18 @@ suite("with a session", () => {
   it("arms, shows the stock and disarms", async () => {
     const cookie = await signIn();
     let page = await (await call("/arm", { cookie, form: { confirm: "yes" } })).text();
-    expect(page).toContain("Armed. The start checks run now");
+    expect(page).toContain("Watching. The start checks run now");
     expect(page).toContain('<meta http-equiv="refresh" content="5;url=/">');
-    expect(page).toContain("running the start checks");
+    expect(page).toContain("Running the start checks.");
 
     expect(await runDurableObjectAlarm(env.CATCHER.getByName("catcher"))).toBe(true);
     clock += 7_000;
     page = await (await call("/", { cookie })).text();
     for (const expected of [
-      "armed",
-      "out of stock",
+      "Looking for cx43, cax31 for you",
+      "nbg1 · sold out",
       "15.99 EUR",
-      "last poll <b>7 s ago",
-      "next in <b>9 s",
+      "Checked 1 times, last 7 s ago.",
       'action="/disarm"',
     ]) {
       expect(page).toContain(expected);
@@ -154,7 +160,7 @@ suite("with a session", () => {
     expect(page).not.toContain('action="/arm"');
 
     page = await (await call("/disarm", { cookie, form: {} })).text();
-    expect(page).toContain("Disarmed.");
+    expect(page).toContain("Paused.");
     expect(page).toContain('action="/arm"');
     expect((await call("/reset", { cookie, form: {} })).status).toBe(200);
   });
@@ -163,7 +169,7 @@ suite("with a session", () => {
     const cookie = await signIn();
     fake.sshKeys = [];
     const page = await (await call("/preflight", { cookie, form: {} })).text();
-    expect(page).toContain("Preflight failed");
+    expect(page).toContain("Test failed");
     expect(page).toContain('<span class="fail">FAIL SSH key deploy-key exists</span>');
     expect(fake.orders()).toEqual([]);
   });
@@ -171,9 +177,9 @@ suite("with a session", () => {
   it("starts the rehearsal only with the ticked box", async () => {
     const cookie = await signIn();
     const page = await (await call("/rehearsal", { cookie, form: { confirm: "yes" } })).text();
-    expect(page).toContain("Rehearsal started");
-    expect(page).toContain("rehearsal running");
-    expect(page).toContain("Wait for the rehearsal to finish.");
+    expect(page).toContain("Paid test order started");
+    expect(page).toContain("Placing a paid test order");
+    expect(page).not.toContain('action="/preflight"');
   });
 
   it("lists the errors of the settings instead of the actions", async () => {
@@ -184,10 +190,45 @@ suite("with a session", () => {
     expect(page).toContain("HETZNER_CATCHER_TYPES needs pairs");
     expect(page).not.toContain('action="/arm"');
     expect(page).not.toContain('action="/preflight"');
-    expect(page).toContain("Continue the setup");
+    expect(page).toContain("Continue the settings");
     const status = (await (await call("/status.json", { cookie })).json()) as { errors: string[]; setUp: boolean };
     expect(status.errors).toHaveLength(2);
     expect(status.setUp).toBe(true);
+  });
+
+  it("speaks the language of the browser, and the one chosen with a link for a year", async () => {
+    const cookie = await signIn();
+    const german = await call("/", { cookie, headers: { "Accept-Language": "fr-CH, de;q=0.8, en;q=0.5" } });
+    expect(await german.text()).toContain('<html lang="de">');
+    expect(await (await call("/", { headers: { "Accept-Language": "ru-RU,ru;q=0.9" } })).text()).toContain("Войти");
+    expect(await (await call("/", { headers: { "Accept-Language": "fr" } })).text()).toContain('<html lang="en">');
+
+    const chosen = await call("/servers?arch=arm&lang=ru");
+    expect(chosen.status).toBe(303);
+    expect(chosen.headers.get("Location")).toBe("/servers?arch=arm");
+    expect(chosen.headers.get("Set-Cookie")).toBe("lang=ru; Path=/; Max-Age=31536000; Secure; SameSite=Lax");
+    const page = await (await call("/", { cookie: `${cookie}; lang=ru`, headers: { "Accept-Language": "de" } })).text();
+    expect(page).toContain('<html lang="ru">');
+    expect(page).toContain("Готов начать слежение");
+    const unknown = await call("/?lang=xx");
+    expect(unknown.headers.get("Location")).toBe("/");
+    expect(unknown.headers.get("Set-Cookie")).toBeNull();
+    expect(fake.seen).toEqual([]);
+  });
+
+  it("keeps the history of every search", async () => {
+    const cookie = await signIn();
+    expect(await (await call("/history", { cookie })).text()).toContain("No search yet.");
+    await call("/arm", { cookie, form: { confirm: "yes" } });
+    await runDurableObjectAlarm(env.CATCHER.getByName("catcher"));
+    clock += 60_000;
+    let page = await (await call("/history", { cookie })).text();
+    expect(page).toContain('<span class="tag now">watching</span>');
+    await call("/disarm", { cookie, form: {} });
+    page = await (await call("/history", { cookie })).text();
+    expect(page).toContain('<span class="tag off">paused</span>');
+    expect(page).toContain("cx43 ≤ 16.00, cax31 ≤ 21.00");
+    expect(page).toContain('<td class="num">60 s</td><td class="num">1</td>');
   });
 
   it("signs out and knows no other path", async () => {

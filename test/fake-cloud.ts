@@ -2,6 +2,12 @@ import { type Fetch, type Json, type Reply, Transient, type Transport } from "..
 
 export const LOCATIONS = ["nbg1", "fsn1", "hel1"];
 export const OURS = { "managed-by": "hetzner-catcher" };
+/** The locations as GET /locations describes them. */
+export const PLACES: Json[] = [
+  { name: "nbg1", city: "Nuremberg", country: "DE" },
+  { name: "fsn1", city: "Falkenstein", country: "DE" },
+  { name: "hel1", city: "Helsinki", country: "FI" },
+];
 
 export function serverType(
   name: string,
@@ -17,9 +23,16 @@ export function serverType(
     cores: 8,
     memory: 16,
     disk: 160,
+    cpu_type: "shared",
+    storage_type: "local",
     deprecation,
     locations: locations.map((place) => ({ name: place, available: orderable.includes(place), deprecation: null })),
-    prices: locations.map((place) => ({ location: place, price_monthly: { net: price } })),
+    prices: locations.map((place) => ({
+      location: place,
+      price_monthly: { net: price },
+      price_hourly: { net: (Number(price) / 730).toFixed(4) },
+      included_traffic: 20_000_000_000_000,
+    })),
   };
 }
 
@@ -157,6 +170,7 @@ export class FakeCloud {
         { server_types: all.slice((page - 1) * size, page * size), meta: { pagination: { page, next_page: next } } },
       ];
     }
+    if (call === "GET /locations") return [200, this.paged("locations", PLACES, query)];
     if (call === "GET /images" && query.architecture === undefined) {
       const all = this.imageNames.flatMap((name) =>
         Object.keys(this.images).map((architecture) => ({ name, architecture })),

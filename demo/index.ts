@@ -14,10 +14,18 @@ const ACTION_ENDS_AFTER_LOOKS = 2;
 
 const SMALL = { cores: 2, memory: 4, disk: 40 };
 const LARGE = { cores: 8, memory: 16, disk: 160 };
+const MEDIUM = { cores: 4, memory: 8, disk: 80 };
 const fake = new FakeCloud([
   { ...serverType("cx23", "x86", "4.49", ["nbg1", "hel1"]), ...SMALL },
+  { ...serverType("cx33", "x86", "7.49", [], ["nbg1", "fsn1", "hel1"]), ...MEDIUM },
+  { ...serverType("cax21", "arm", "7.99", ["hel1"], ["fsn1", "hel1"]), ...MEDIUM },
   { ...serverType("cx43", "x86", "17.49", ["nbg1", "fsn1"]), ...LARGE },
   { ...serverType("cax31", "arm", "20.99", [], ["fsn1", "hel1"]), ...LARGE },
+  {
+    ...serverType("ccx13", "x86", "14.99", ["fsn1"], ["nbg1", "fsn1"]),
+    ...{ cores: 2, memory: 8, disk: 80 },
+    cpu_type: "dedicated",
+  },
 ]);
 fake.actionStatus = "running";
 fake.sshKeys = ["deploy-key", "laptop"];

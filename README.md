@@ -8,15 +8,18 @@ The good Hetzner Cloud server types sell out and come back for a few minutes at 
 
 - **Free.** It runs on the free plan of Cloudflare Workers. No server of your own, nothing to keep running.
 - **Quick.** It looks every 15 seconds, also at 4 a.m.
-- **Careful.** One server, not two. Never above your limit. Nothing happens before you press Arm.
+- **Careful.** One server, not two. Never above your limit. Nothing happens before you press Start watching.
+- **Plain.** Pages in English, German and Russian, a list of every server type with its price to pick from, and a history of every search.
+
+It does not: buy more than one server per search, retry an order, watch another cloud than Hetzner Cloud, or promise that Hetzner has stock.
 
 <p>
-  <img src="docs/images/armed.jpg" width="49%" alt="Armed: the stock of every wanted type per location, checked every few seconds">
+  <img src="docs/images/armed.jpg" width="49%" alt="Watching: the stock of every wanted type per location, checked every few seconds">
   <img src="docs/images/bought.jpg" width="49%" alt="Bought: the new server with its type, location, price and addresses">
 </p>
 
 > [!WARNING]
-> **This tool spends real money.** Once armed, it orders without asking again. It needs a Hetzner API token that can create and delete everything in one project: use a project you can afford to lose, set tight price limits, and revoke the token once the server is bought. No warranty.
+> **This tool spends real money.** Once it watches, it orders without asking again. It needs a Hetzner API token that can create and delete everything in one project: use a project you can afford to lose, set tight price limits, and revoke the token once the server is bought. No warranty.
 
 ## Start in ten minutes
 
@@ -30,17 +33,17 @@ npx wrangler deploy
 npx wrangler secret put HETZNER_CATCHER_ADMIN_KEY
 ```
 
-The last command asks for the admin key: your password for the status page, 24 or more random characters without spaces. `node -p "crypto.randomBytes(24).toString('hex')"` prints one.
+The last command asks for the admin key: your password for the pages, 24 or more random characters without spaces. `node -p "crypto.randomBytes(24).toString('hex')"` prints one.
 
 No terminal? [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/3amyatin/hetzner-catcher) copies this repository into your GitHub account, asks for the admin key and deploys it from there.
 
-Open the address that `wrangler deploy` or the Cloudflare dashboard shows, sign in with the admin key, and:
+Open the address that `wrangler deploy` or the Cloudflare dashboard shows, sign in with that password, and:
 
-1. Press **Set up**. Paste the Hetzner API token, then pick the server types with your price limits, the locations, the image, your SSH keys and how you want to be told. The lists and prices come from your Hetzner project, so you pick instead of typing. It orders nothing.
-2. Press **Preflight**. It checks your settings and sends a test message. It costs nothing.
-3. Press **Arm** and close the tab.
-4. Wait for the message with the address of your new server.
-5. Clean up: `npx wrangler delete`, and revoke the API token.
+1. Press **Set up**. Paste the Hetzner API token, then pick the server types with your price limits, the locations, the image, your SSH keys and how you want to be told. The lists and prices come from your Hetzner project, so you pick instead of typing. **Servers** shows every type in every location with its price; **Add to catch list** puts one on your list. It orders nothing.
+2. Press **Test**. It checks your settings and sends a test message. It costs nothing.
+3. Tick the box, press **Start watching** and close the tab.
+4. Wait for the message with the address of your new server. The Hetzner token is then deleted; your other settings stay for the next search, which needs only a new token.
+5. Clean up when you are done: `npx wrangler delete`, and revoke the API token.
 
 ## How it tells you
 
@@ -56,7 +59,8 @@ You choose one in the setup:
 
 ## More
 
-- [How it works](docs/how-it-works.md): the guarantees in detail, every setting, the paid rehearsal, limits, and a demo that needs no account.
+- [How it works](docs/how-it-works.md): the guarantees in detail, every setting, the paid test order, limits, and a demo that needs no account.
+- [Architecture](docs/architecture.md) and [decisions](docs/decisions/): how it is built and why.
 - [Contributing](CONTRIBUTING.md).
 - [Security](SECURITY.md): what you trust when you run it, and how to report a problem.
 

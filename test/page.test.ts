@@ -147,7 +147,7 @@ suite("the status page", () => {
     expect(de).toContain("Beobachtung starten");
     expect(de).toContain('<a href="/?lang=ru" hreflang="ru" lang="ru">RU</a>');
     const ru = render({ phase: "armed", polls: 1, lastPollAt: NOW - 5000 }, {}, VALID, "ru");
-    expect(ru).toContain("Ищу для вас cx43, cax31");
+    expect(ru).toContain("Ищу для вас cx43 / cax31");
     expect(ru).toContain("последний раз 5 с назад");
   });
 });

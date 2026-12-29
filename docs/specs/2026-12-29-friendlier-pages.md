@@ -1,6 +1,6 @@
 # Friendlier pages: design, German and Russian, a server list, saved defaults and history
 
-Status: draft of 2026-12-29, waiting for the owner's approval. Requests of the owner, 2026-12-29: "add russian and german languages to the website"; "add servers shop to the website, so I can see the filterable list of possible servers with configurations, locations and prices"; "website is quite ugly and techy. make it more user friendly"; "prefill my default parameters, save them in settings, recall them for new servers"; "keep track of servers bought and searches". Look: [2026-12-29-mockup.html](2026-12-29-mockup.html), made-up data.
+Status: approved by the owner on 2026-12-29 ("1+2"), with the catch list buttons on the server list; implemented, plan: [2026-12-29-friendlier-pages.md](../plans/2026-12-29-friendlier-pages.md). Requests of the owner, 2026-12-29: "add russian and german languages to the website"; "add servers shop to the website, so I can see the filterable list of possible servers with configurations, locations and prices"; "website is quite ugly and techy. make it more user friendly"; "prefill my default parameters, save them in settings, recall them for new servers"; "keep track of servers bought and searches". Look: [2026-12-29-mockup.html](2026-12-29-mockup.html), made-up data.
 
 ## Summary
 
@@ -51,9 +51,7 @@ The pages speak plain language instead of setting names and log lines, and look 
 - One stylesheet in `src/page.ts` as today, light and dark, contrast at least WCAG AA. No external font or image: the Worker serves everything itself.
 - Status hero: one sentence by phase (idle without settings: "Set up what to buy"; ready: "Ready to start watching"; armed: "Looking for cx33 or cax21 for you"; bought: the server and its address; stopped: the reason in plain words), the four steps Settings, Test, Watching, Server ready, and one main button.
 
-
 ## Acceptance
-
 
 1. The status page in each phase, the setup form and the new pages look like the mockup in screenshots of `npm run demo`, light and dark, at 375 px and at 1200 px width; no setting name appears on a page.
 2. After a purchase the setup form is filled with the last choices and asks only for the token and a server name proposal one higher; History shows the purchase and every earlier Arm.

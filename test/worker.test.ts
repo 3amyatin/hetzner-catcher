@@ -110,7 +110,7 @@ suite("with a session", () => {
       "Ready to start watching",
       "cx43",
       "limit 16.00 EUR",
-      "Stock is shown once",
+      "Stock appears after the first check.",
       "deploy-key",
       'action="/arm"',
     ]) {
@@ -149,7 +149,7 @@ suite("with a session", () => {
     clock += 7_000;
     page = await (await call("/", { cookie })).text();
     for (const expected of [
-      "Looking for cx43, cax31 for you",
+      "Looking for cx43 / cax31 for you",
       "nbg1 · sold out",
       "15.99 EUR",
       "Checked 1 times, last 7 s ago.",

@@ -332,11 +332,11 @@ const TEXTS = {
   },
   "Step 2 of 2: what to buy": { de: "Schritt 2 von 2: was gekauft wird", ru: "Шаг 2 из 2: что покупать" },
   "Still missing": { de: "Fehlt noch", ru: "Ещё не хватает" },
-  "Stock as of {time}.": { de: "Bestand von {time}.", ru: "Наличие на {time}." },
-  "Stock is shown once watching has started.": {
-    de: "Der Bestand erscheint, sobald die Beobachtung läuft.",
-    ru: "Наличие появится, когда начнётся слежение.",
+  "Stock appears after the first check.": {
+    de: "Der Bestand erscheint nach der ersten Prüfung.",
+    ru: "Наличие появится после первой проверки.",
   },
+  "Stock as of {time}.": { de: "Bestand von {time}.", ru: "Наличие на {time}." },
   Stopped: { de: "Gestoppt", ru: "Остановлен" },
   "Stopped without buying": { de: "Ohne Kauf gestoppt", ru: "Остановлен без покупки" },
   System: { de: "System", ru: "Система" },

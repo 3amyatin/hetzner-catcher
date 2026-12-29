@@ -110,6 +110,7 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .tag.now{background:var(--brand-soft);color:var(--brand)}.tag.bad{background:var(--bad-soft);color:var(--bad)}
 .tag.warn{background:var(--warn-soft);color:var(--warn)}
 tr.watched td:first-child{box-shadow:inset 3px 0 var(--brand)}
+tr.watched td:first-child .small{white-space:nowrap}
 .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .filters label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 .filters label.box{flex-direction:row;align-items:center;gap:6px;padding-bottom:8px}
@@ -124,10 +125,11 @@ fieldset{border:1px solid var(--line);border-radius:12px;margin:0 0 12px;padding
 legend{font-weight:600;padding:0 6px}legend label.tick{margin:0}
 table.pick td,table.pick th{padding:6px 12px 6px 0}
 table.pick input{width:9ch}
+table.pick th[scope=row]{text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink);font-weight:700}
 .in-stock{color:var(--ok);font-weight:600}
 button.enter{position:absolute;left:-9999px}
 .center{max-width:440px;margin:8vh auto 0}
-@media (max-width:640px){.hero{grid-template-columns:1fr}.go{justify-items:start}.steps{grid-template-columns:1fr 1fr}h1.title{font-size:22px}}
+@media (max-width:640px){.hero{grid-template-columns:1fr}.go{justify-items:start}.steps{grid-template-columns:1fr 1fr}h1.title{font-size:22px}nav{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto}.tools{margin-left:auto}nav a{padding:6px 10px;white-space:nowrap}}
 `;
 
 type Tab = "status" | "servers" | "history" | "settings" | "none";
@@ -238,7 +240,7 @@ export function loginPage(lang: Lang, wrong: boolean): string {
 // Status
 
 function types(config: Shown): string {
-  return config.types.map((entry) => entry.name).join(", ");
+  return config.types.map((entry) => entry.name).join(" / ");
 }
 
 /** The phase in one word, a sentence and what can be done now. */
@@ -313,7 +315,7 @@ function hero(lang: Lang, view: View): string {
   }
   const tested = view.state.report?.title === "Preflight" && view.state.report.passed;
   const marks: [Key, "done" | "now" | ""][] = [
-    ["Settings", shown ? "done" : "now"],
+    ["Settings", shown || state.phase === "bought" ? "done" : "now"],
     ["Test", tested || running(state) || state.phase === "bought" ? "done" : shown ? "now" : ""],
     ["Watching", state.phase === "armed" ? "now" : state.phase === "bought" ? "done" : ""],
     ["Server ready", state.phase === "bought" ? (state.follow ? "now" : "done") : ""],
@@ -374,7 +376,7 @@ function stock(lang: Lang, view: View, config: Shown): string {
     .join("");
   const when = view.state.lastPollAt
     ? tx(lang, "Stock as of {time}.", { time: clock(view.state.lastPollAt) })
-    : tx(lang, "Stock is shown once watching has started.");
+    : tx(lang, "Stock appears after the first check.");
   return `<section class="card"><h2>${tx(lang, "What you are waiting for")}</h2><div class="grid">${cards}</div><p class="small">${when} ${tx(lang, "Prices are net per month. Types and places are tried in this order.")}</p></section>`;
 }
 

@@ -20,7 +20,7 @@ The pages speak plain language instead of setting names and log lines, and look 
 
 - Translated notification messages, log lines, the event list, the stock line of a poll and the error texts of the validator (`loadConfig`) and of the Hetzner API. They stay English. Reason: they are written by `src/catcher.ts`, are shared by messages, logs and tests, and one language there keeps every report comparable; translating them doubles the work for text the owner reads rarely. Reopen if an owner who reads no English uses the tool.
 - Translated README and docs.
-- Ordering, or changing the settings, from the server list. A row only links to the setup form; the form keeps its rules (no change while armed).
+- Ordering from the server list, and changing anything there except the catch list.
 - Script in any page, a new dependency, caching of Hetzner answers. The mockup has one animated dot; it is CSS.
 - History before this change: it starts empty.
 - Keeping the Hetzner token after a purchase. Reason: the token can create and delete everything in its project, and a catcher at rest has no use for it; the earlier spec deleted the whole record for that reason, and this keeps that protection for the one secret that spends money. Reopen if the owner wants to arm again without pasting a token.
@@ -38,7 +38,7 @@ The pages speak plain language instead of setting names and log lines, and look 
 - Data: `GET /server_types` and `GET /locations` with the Hetzner token the object holds, saved or from an unfinished setup. Without a token the page says so and links to **Set up**. Two to four requests per load; while armed they share the token's limit with the polls, which leaves ample room at 3600 requests per hour.
 - One row per type and location that carries it: name, architecture, CPU (shared or dedicated), cores, memory, disk and its kind, included traffic, net monthly price, hourly price, location with city and country, orderable now, deprecated.
 - Filters in a GET form: architecture, CPU, location, at least N cores, at least N GB memory, at least N GB disk, at most a monthly price, only orderable now, show deprecated (off by default). Sort by monthly price (default), cores, memory, disk or name. The URL holds the filters, so a filtered list can be bookmarked.
-- The wanted types of the current settings are marked, with their cap. Each row links to the setup form.
+- The wanted types of the current settings are marked, with their cap. Each row has a button **Add to catch list**, or **Remove** for a type already on it (request of the owner, 2026-12-29). It is a small POST form, no script: it changes the wanted types of the saved settings, then returns to the same filtered list. A new type is added last in the order, with today's highest price of that type rounded up to cents as its cap, as the setup form proposes; the cap is changed in Settings. The button acts on the type, not on the row's location: locations stay a setting of their own, because a catch list per type and location would double what the form and the catcher check. While the catcher is armed the buttons are disabled with "Pause first", as every settings change is; removing the last type is refused, because settings without a type are invalid. Each change is a settings change, so the start checks run again and the channel in force is told, as today.
 - Prices in the currency of the token's account, as the form shows them today.
 
 **Saved defaults and history**
@@ -59,7 +59,7 @@ The pages speak plain language instead of setting names and log lines, and look 
 2. After a purchase the setup form is filled with the last choices and asks only for the token and a server name proposal one higher; History shows the purchase and every earlier Arm.
 3. With `Accept-Language: ru` the sign-in page, the status page, the setup pages and the server list are Russian; with `de` German; `?lang=en` switches to English and stays after a reload.
 4. The key test passes, and no rendered page of the tests contains an English-only key in German or Russian except the non-goal texts above.
-5. Against the fake Hetzner API the server list shows every type × location, and each filter and sort narrows or orders it as stated; deprecated types appear only on request.
+5. Against the fake Hetzner API the server list shows every type × location, and each filter and sort narrows or orders it as stated; deprecated types appear only on request. **Add to catch list** and **Remove** change the saved wanted types and come back to the same filters; they are refused while armed and for the last type.
 6. Without a token the list links to Set up and makes no Hetzner request.
 7. `npm run check` passes with at least 90% of changed lines covered; screenshots of the list and of one German and one Russian page through `npm run demo`.
 8. Deployed to the owner's Worker, the list loads with the real token.

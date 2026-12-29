@@ -382,15 +382,18 @@ export class Catcher extends DurableObject<Env> {
   }
 
   /** Store the settings, forget what was checked against the old ones, and tell the old channel of a change. */
-  async #store(next: Settings, before: Config | undefined, notifyOnly = false): Promise<Phrase[]> {
+  /**
+   * Writes the settings and tells the channel that was in force. `marks` is given for the channel
+   * alone: the fingerprints before and after, computed by the caller before its last check, so
+   * nothing is awaited between that check and the write.
+   */
+  async #store(next: Settings, before: Config | undefined, marks?: { old?: string; mark?: string }): Promise<Phrase[]> {
     const text = (record: Settings = {}): string => JSON.stringify(Object.entries(record).sort());
     const changed = text(next) !== text(this.#record());
-    if (notifyOnly) {
+    if (marks) {
       // Only the channel changed, and it has just taken a test message: what was checked still
       // holds, so a running search is not checked again.
-      const old = before ? await fingerprint(before) : undefined;
-      const loaded = loadConfig(next);
-      const mark = "config" in loaded ? await fingerprint(loaded.config) : undefined;
+      const { old, mark } = marks;
       this.ctx.storage.kv.put("settings", next);
       this.#change((state) => {
         if (old !== undefined && state.verified === old) state.verified = mark;
@@ -648,10 +651,19 @@ export class Catcher extends DurableObject<Env> {
     }
     // The channel was asked meanwhile, and the object served other requests: look again. The
     // channel fields saved are the ones just tested; the rest comes from the record as it is now.
-    if (ordering()) return refuse(ORDER_RUNNING);
+    // The fingerprints are awaited first, so the last checks come right before the write.
     const latest = this.#record();
     if (!latest?.[TOKEN]) return refuse("Enter the Hetzner API token first.");
-    const told = await this.#store(only(latest, next, NOTIFY_SETTINGS), this.#config(), true);
+    const record = only(latest, next, NOTIFY_SETTINGS);
+    const before = this.#config();
+    const full = loadConfig(record);
+    const old = before ? await fingerprint(before) : undefined;
+    const mark = "config" in full ? await fingerprint(full.config) : undefined;
+    if (ordering()) return refuse(ORDER_RUNNING);
+    if (JSON.stringify(this.#record()) !== JSON.stringify(latest)) {
+      return refuse("The settings were changed meanwhile; nothing was changed. Try again.");
+    }
+    const told = await this.#store(record, before, { old, mark });
     const sent =
       channel === "none"
         ? phrase("Saved. Nothing is sent from now on.")

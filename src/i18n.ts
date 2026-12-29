@@ -542,6 +542,10 @@ const TEXTS = {
       de: "Die Einstellungen können sich nicht ändern, während beobachtet wird, eine bezahlte Testbestellung läuft oder ein neuer Server erstellt wird.",
       ru: "Настройки нельзя менять во время слежения, платного тестового заказа или пока создаётся новый сервер.",
     },
+  "The settings were changed meanwhile; nothing was changed. Try again.": {
+    de: "Die Einstellungen wurden inzwischen geändert; nichts wurde geändert. Versuch es nochmal.",
+    ru: "Настройки тем временем изменились; ничего не изменено. Попробуйте ещё раз.",
+  },
   "The test checks every setting against your Hetzner project and sends you one message. It buys nothing.": {
     de: "Der Test prüft jede Einstellung gegen dein Hetzner-Projekt und schickt dir eine Nachricht. Er kauft nichts.",
     ru: "Тест сверяет все настройки с вашим проектом Hetzner и отправляет вам одно сообщение. Он ничего не покупает.",

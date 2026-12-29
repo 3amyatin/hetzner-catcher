@@ -93,6 +93,10 @@ const TEXTS = {
   Cores: { de: "Kerne", ru: "Ядра" },
   "Cores at least": { de: "Kerne mindestens", ru: "Ядер не меньше" },
   "Create a bot with @BotFather": { de: "Bot mit @BotFather anlegen", ru: "Создать бота через @BotFather" },
+  "Create action: {status}. Look at the server in the Hetzner Console.": {
+    de: "Erstellung: {status}. Sieh dir den Server in der Hetzner Console an.",
+    ru: "Создание: {status}. Проверьте сервер в Hetzner Console.",
+  },
   "Create an application": { de: "Anwendung anlegen", ru: "Создать приложение" },
   "Delete settings": { de: "Einstellungen löschen", ru: "Удалить настройки" },
   "Deletes every saved setting, the Hetzner token included.": {
@@ -470,6 +474,10 @@ const TEXTS = {
   "Your limit": { de: "Dein Limit", ru: "Ваш лимит" },
   "Your server {name} is being created": { de: "Dein Server {name} wird erstellt", ru: "Ваш сервер {name} создаётся" },
   "Your server {name} is ready": { de: "Dein Server {name} ist bereit", ru: "Ваш сервер {name} готов" },
+  "Your server {name} was ordered, but its creation did not report success": {
+    de: "Dein Server {name} wurde bestellt, aber seine Erstellung meldete keinen Erfolg",
+    ru: "Сервер {name} заказан, но его создание не сообщило об успехе",
+  },
   "Your user key": { de: "Dein User Key", ru: "Ваш user key" },
   "above limit": { de: "über Limit", ru: "дороже лимита" },
   "and subscribe to this topic. Whoever knows its name reads your messages.": {

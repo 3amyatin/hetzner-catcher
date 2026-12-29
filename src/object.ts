@@ -477,6 +477,7 @@ export class Catcher extends DurableObject<Env> {
       outcome: string;
       detail: string | null;
     };
+    const state = this.#state();
     return this.ctx.storage.sql
       .exec<Stored>("SELECT * FROM runs ORDER BY run DESC LIMIT ?", RUNS_SHOWN)
       .toArray()
@@ -486,7 +487,8 @@ export class Catcher extends DurableObject<Env> {
           armedAt: row.armed_at,
           endedAt: row.ended_at,
           wanted: JSON.parse(row.wanted),
-          polls: row.polls,
+          // The stored count is written when a search ends; the running one counts in the state.
+          polls: row.outcome === "watching" && row.run === state.run ? state.polls : row.polls,
           outcome: row.outcome as Run["outcome"],
         };
         if (row.outcome === "bought" && row.detail) run.result = JSON.parse(row.detail) as Result;
@@ -537,7 +539,6 @@ export class Catcher extends DurableObject<Env> {
     if (!record || !token) return refuse("Enter the Hetzner API token first.");
     const wanted = wantedTypes(record);
     const listed = wanted.some((entry) => entry.name === type);
-    let next: { name: string; cap: string }[];
     if (add) {
       if (listed) return refuse("{type} is already on the catch list.", { type });
       let found: Kind | undefined;
@@ -555,19 +556,29 @@ export class Catcher extends DurableObject<Env> {
         return refuse("The server list could not be read from Hetzner: {why}.", { why });
       }
       if (!found) return refuse("Hetzner offers no type {type} that can be ordered.", { type });
-      // Hetzner was asked meanwhile, and the object served other requests: look again.
+      // Hetzner was asked meanwhile, and the object served other requests: look again, and write
+      // only into the record as it is now. Settings deleted meanwhile stay deleted.
       if (running(this.#state())) return refuse(LOCKED);
-      next = [...wanted, { name: type, cap: capFor(found.price) }];
-    } else {
-      if (!listed) return refuse("{type} is not on the catch list.", { type });
-      next = wanted.filter((entry) => entry.name !== type);
-      if (next.length === 0)
-        return refuse("{type} is the only type on the catch list: add another before removing it.", { type });
+      const now = this.#record();
+      if (!now?.[TOKEN]) return refuse("Enter the Hetzner API token first.");
+      const current = wantedTypes(now);
+      if (current.some((entry) => entry.name === type)) return refuse("{type} is already on the catch list.", { type });
+      return this.#writeTypes(now, [...current, { name: type, cap: capFor(found.price) }], type, true);
     }
-    const changed: Settings = {
-      ...(this.#record() ?? record),
-      [TYPES]: next.map((entry) => `${entry.name}=${entry.cap}`).join(","),
-    };
+    if (!listed) return refuse("{type} is not on the catch list.", { type });
+    const next = wanted.filter((entry) => entry.name !== type);
+    if (next.length === 0)
+      return refuse("{type} is the only type on the catch list: add another before removing it.", { type });
+    return this.#writeTypes(record, next, type, false);
+  }
+
+  async #writeTypes(
+    record: Settings,
+    next: { name: string; cap: string }[],
+    type: string,
+    add: boolean,
+  ): Promise<Answer> {
+    const changed: Settings = { ...record, [TYPES]: next.map((entry) => `${entry.name}=${entry.cap}`).join(",") };
     const told = await this.#store(changed, this.#config());
     const done = add
       ? phrase("{type} is on the catch list, up to {cap} {currency} per month. Change the limit in Settings.", {

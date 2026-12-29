@@ -278,9 +278,13 @@ function hero(lang: Lang, view: View): string {
   } else if (state.phase === "bought" && state.result) {
     const result = state.result;
     pill = "Bought";
+    // Ready only when Hetzner reported the create action as a success; otherwise say how it ended.
+    const ready = !state.follow && result.action === "success";
     title = state.follow
       ? tx(lang, "Your server {name} is being created", { name: result.name })
-      : tx(lang, "Your server {name} is ready", { name: result.name });
+      : ready
+        ? tx(lang, "Your server {name} is ready", { name: result.name })
+        : tx(lang, "Your server {name} was ordered, but its creation did not report success", { name: result.name });
     lead = tx(lang, "{type} in {location}, {price} {currency} per month net. IPv4 {ip}.", {
       type: String(result.server_type),
       location: String(result.location),
@@ -288,6 +292,8 @@ function hero(lang: Lang, view: View): string {
       currency: result.currency,
       ip: String(result.ipv4),
     });
+    if (!state.follow && !ready)
+      lead += ` <span class="fail">${tx(lang, "Create action: {status}. Look at the server in the Hetzner Console.", { status: String(result.action ?? "unknown") })}</span>`;
     lead += ` ${tx(lang, "The Hetzner token was deleted; your other settings are kept for the next search.")}`;
     if (!state.follow) go = action(lang, "/reset", "Start a new search");
   } else if (!shown) {
@@ -318,7 +324,7 @@ function hero(lang: Lang, view: View): string {
     ["Settings", shown || state.phase === "bought" ? "done" : "now"],
     ["Test", tested || running(state) || state.phase === "bought" ? "done" : shown ? "now" : ""],
     ["Watching", state.phase === "armed" ? "now" : state.phase === "bought" ? "done" : ""],
-    ["Server ready", state.phase === "bought" ? (state.follow ? "now" : "done") : ""],
+    ["Server ready", state.phase === "bought" ? (state.result?.action === "success" ? "done" : "now") : ""],
   ];
   const steps = marks
     .map(

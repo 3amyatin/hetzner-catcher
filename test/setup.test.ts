@@ -697,6 +697,31 @@ suite("the server list and the catch list", () => {
     expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cax31=21.00");
   });
 
+  it("counts the checks of the running search in the history", async () => {
+    await seed();
+    await catcher().arm();
+    await runDurableObjectAlarm(catcher());
+    await runDurableObjectAlarm(catcher());
+    const { polls } = (await catcher().view()).state;
+    expect(polls).toBeGreaterThan(0);
+    expect((await catcher().history())[0]).toMatchObject({ outcome: "watching", polls });
+  });
+
+  it("does not bring back settings that were deleted while Hetzner was asked", async () => {
+    await seed();
+    fake.types.set("cx23", serverType("cx23", "x86", "4.49", ["nbg1"]));
+    const fetch = runtime.fetch;
+    runtime.fetch = async (url, init) => {
+      if (String(url).includes("/server_types")) await catcher().deleteSettings();
+      return fetch(url, init);
+    };
+    expect(await catcher().catchList("cx23", true)).toMatchObject({
+      ok: false,
+      message: "Enter the Hetzner API token first.",
+    });
+    expect((await storage()).settings).toBeUndefined();
+  });
+
   it("changes nothing while the catcher watches, and says why Hetzner could not be read", async () => {
     await seed();
     await catcher().arm();

@@ -84,6 +84,11 @@ suite("the status page", () => {
     expect(done).not.toContain('action="/arm"');
     expect(done).not.toContain("http-equiv");
     expect(done).toContain('<li class="step done"><span>✓</span>Server ready</li>');
+    const failed = render({ phase: "bought", result: { ...result, action: "error (timeout)" } });
+    expect(failed).toContain("Your server target was ordered, but its creation did not report success");
+    expect(failed).toContain("Create action: error (timeout). Look at the server in the Hetzner Console.");
+    expect(failed).not.toContain("is ready");
+    expect(failed).toContain('<li class="step now"><span>4</span>Server ready</li>');
   });
 
   it("shows a stop with its reason and lets the owner start again or clear it", () => {

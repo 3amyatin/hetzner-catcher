@@ -86,7 +86,10 @@ export function signIn(environment: Record<string, unknown>): SignIn | { errors:
 export function heartbeat(environment: Record<string, unknown>): string | undefined | { error: string } {
   const url = value(environment, HEARTBEAT);
   if (url === undefined) return undefined;
-  return https(url) ? url.replace(/\/+$/, "") : { error: `${HEARTBEAT} must be an https URL` };
+  // No query: `/fail` is added to the end, and after a query it would be a success ping.
+  return https(url) && !new URL(url).search
+    ? url.replace(/\/+$/, "")
+    : { error: `${HEARTBEAT} must be an https URL without a query` };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -278,6 +281,12 @@ export async function accessed(config: Access, request: Request): Promise<boolea
   const header = part(head);
   const claims = part(body);
   if (!header || !claims || !signature || header.alg !== "RS256" || typeof header.kid !== "string") return false;
+  let signed: Uint8Array;
+  try {
+    signed = unbase64url(signature);
+  } catch {
+    return false;
+  }
   const fresh = typeof claims.exp === "number" && claims.exp > seconds();
   if (claims.iss !== `https://${config.team}` || !audienceOf(claims).includes(config.audience) || !fresh) return false;
   const response = await runtime.fetch(`https://${config.team}/cdn-cgi/access/certs`, {
@@ -289,5 +298,5 @@ export async function accessed(config: Access, request: Request): Promise<boolea
   if (!jwk) return false;
   const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
   const publicKey = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"]);
-  return crypto.subtle.verify(algorithm, publicKey, unbase64url(signature), encoder.encode(`${head}.${body}`));
+  return crypto.subtle.verify(algorithm, publicKey, signed, encoder.encode(`${head}.${body}`));
 }

@@ -476,6 +476,7 @@ suite("Cloudflare Access", () => {
       await token({}, { alg: "HS256" }),
       await token({}, {}, other.privateKey),
       `${(await token()).split(".").slice(0, 2).join(".")}.`,
+      `${(await token()).split(".").slice(0, 2).join(".")}.!!!`,
     ];
     for (const assertion of refused) {
       const response = await visit("/", assertion, undefined, { ...ACCESS, CATCHER: untouchable });
@@ -516,7 +517,10 @@ suite("the heartbeat of the watchdog", () => {
       "https://hc-ping.example/abc",
     );
     expect(heartbeat({ HETZNER_CATCHER_HEARTBEAT_URL: "http://hc-ping.example/abc" })).toEqual({
-      error: "HETZNER_CATCHER_HEARTBEAT_URL must be an https URL",
+      error: "HETZNER_CATCHER_HEARTBEAT_URL must be an https URL without a query",
+    });
+    expect(heartbeat({ HETZNER_CATCHER_HEARTBEAT_URL: "https://hc-ping.example/abc?create=1" })).toEqual({
+      error: "HETZNER_CATCHER_HEARTBEAT_URL must be an https URL without a query",
     });
   });
 
@@ -548,7 +552,7 @@ suite("the heartbeat of the watchdog", () => {
     expect(errors.mock.calls.map(([line]) => line)).toEqual([
       "heartbeat: the ping failed with TypeError",
       "heartbeat: the ping answered 404",
-      "heartbeat: HETZNER_CATCHER_HEARTBEAT_URL must be an https URL",
+      "heartbeat: HETZNER_CATCHER_HEARTBEAT_URL must be an https URL without a query",
     ]);
   });
 });

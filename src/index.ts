@@ -174,7 +174,8 @@ export default {
       const set: Record<string, string> = known
         ? { "Set-Cookie": `${LANG_COOKIE}=${chosen}; Path=/; Max-Age=${YEAR}; Secure; SameSite=Lax` }
         : {};
-      return redirect(set, `${url.pathname}${url.search}`);
+      // One leading slash only: "//other.example/" would send the browser to another site.
+      return redirect(set, `${url.pathname.replace(/^\/+/, "/")}${url.search}`);
     }
     const lang = pick(cookieValue(request, LANG_COOKIE), request.headers.get("Accept-Language"));
     const key = adminKey(settings);

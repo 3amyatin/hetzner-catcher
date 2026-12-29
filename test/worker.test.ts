@@ -213,6 +213,9 @@ suite("with a session", () => {
     const unknown = await call("/?lang=xx");
     expect(unknown.headers.get("Location")).toBe("/");
     expect(unknown.headers.get("Set-Cookie")).toBeNull();
+    // A path with two leading slashes must not become a link to another site.
+    const away = await call("//evil.example/x?lang=en");
+    expect(away.headers.get("Location")).toBe("/evil.example/x");
     expect(fake.seen).toEqual([]);
   });
 

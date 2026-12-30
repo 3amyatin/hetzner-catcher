@@ -2,7 +2,7 @@ import { expect, it, describe as suite } from "vitest";
 import { type Offer, type Result, show } from "../src/catcher";
 import { fill, type Lang, pick, t, table } from "../src/i18n";
 import type { Run, Servers, State, View } from "../src/object";
-import { applyFilter, historyPage, readFilter, serversPage, statusPage } from "../src/page";
+import { applyFilter, historyPage, readFilter, SLIDER_HASH, SLIDER_SCRIPT, serversPage, statusPage } from "../src/page";
 import { nextName, offers, type Row } from "../src/wizard";
 import { LOCATIONS, PLACES, serverType } from "./fake-cloud";
 import { CONFIG } from "./helpers";
@@ -326,6 +326,23 @@ suite("the server list", () => {
     expect(locked).toContain('disabled title="Pause first"');
     expect(locked).toContain("The catch list can be changed once the catcher is paused.");
     expect(list({}, "?cores=99")).toContain("Nothing matches these filters.");
+  });
+
+  it("draws every slider as a range over its step links, with the one script the policy admits", async () => {
+    const page = list({}, "?cores=4&price=10");
+    expect(page).toContain(
+      '<div class="track" data-up="" style="--n:4" role="group" aria-label="Cores at least"><input type="range" min="0" max="3" value="2" aria-label="Cores at least" aria-valuetext="4">',
+    );
+    expect(page).toContain('<a href="/servers?price=10">any</a>');
+    expect(page).toContain('<a href="/servers?cores=4&#38;price=10" class="in on" aria-current="true">4</a>');
+    expect(page).toContain(
+      '<div class="track" style="--n:5" role="group" aria-label="Price at most, EUR"><input type="range" min="0" max="4" value="2" aria-label="Price at most, EUR" aria-valuetext="10">',
+    );
+    expect(page.split("<script>")).toHaveLength(2);
+    expect(page).toContain(`<script>${SLIDER_SCRIPT}</script>`);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(SLIDER_SCRIPT));
+    expect(SLIDER_HASH).toBe(`sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}`);
+    expect(serversPage("en", { step: "token" }, readFilter(new URLSearchParams()), "")).not.toContain("<script");
   });
 
   it("asks for the token first, and shows why Hetzner could not be read", () => {

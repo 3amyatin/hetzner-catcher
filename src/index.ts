@@ -15,6 +15,7 @@ import {
   type Progress,
   progress,
   readFilter,
+  SLIDER_HASH,
   serversPage,
   signedOutPage,
   signInFailedPage,
@@ -41,8 +42,7 @@ const CONFIRMED: readonly Action[] = ["arm", "rehearsal"];
 
 const HEADERS = {
   "Cache-Control": "no-store",
-  "Content-Security-Policy":
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": `default-src 'none'; script-src '${SLIDER_HASH}'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   // Not "no-referrer": with it a browser posts the forms of this very page with "Origin: null".
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",

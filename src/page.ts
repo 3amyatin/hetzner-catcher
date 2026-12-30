@@ -131,13 +131,20 @@ tr.watched td:first-child .small{white-space:nowrap}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg a,.switch{font-size:14px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);color:var(--ink);text-decoration:none;white-space:nowrap}
 .seg a.on,.switch.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
-.track{display:flex;max-width:560px}
+.track{display:flex;max-width:560px;position:relative}
+.track input{position:absolute;z-index:1;top:1px;left:calc(50% / var(--n) - 9px);width:calc(100% - 100% / var(--n) + 18px);height:18px;margin:0;padding:0;border:0;background:none;-webkit-appearance:none;appearance:none;cursor:pointer}
+.track input::-webkit-slider-runnable-track{height:18px;background:none}
+.track input::-moz-range-track{background:none}
+.track input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:18px;height:18px;border-radius:50%;background:var(--panel);border:3px solid var(--brand);box-sizing:border-box}
+.track input::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--panel);border:3px solid var(--brand);box-sizing:border-box}
+.track input:focus-visible{outline:none}
+.track input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--brand);outline-offset:2px}
+.track input:focus-visible::-moz-range-thumb{outline:2px solid var(--brand);outline-offset:2px}
 .track a{flex:1;position:relative;padding-top:20px;text-align:center;font-size:12px;color:var(--muted);text-decoration:none;min-width:34px}
 .track a::before{content:"";position:absolute;top:7px;left:0;right:0;height:6px;background:var(--off-soft)}
-.track a:first-child::before{border-radius:3px 0 0 3px}.track a:last-child::before{border-radius:0 3px 3px 0}
+.track a:first-of-type::before{border-radius:3px 0 0 3px}.track a:last-of-type::before{border-radius:0 3px 3px 0}
 .track a.in::before{background:var(--brand)}
 .track a.on{color:var(--ink);font-weight:700}
-.track a.on::after{content:"";position:absolute;top:1px;left:50%;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--panel);border:3px solid var(--brand);box-sizing:border-box}
 .track a:hover::before{background:color-mix(in srgb,var(--brand) 45%,var(--off-soft))}
 input,select,textarea{font:inherit;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink)}
 input[type=checkbox],input[type=radio]{width:18px;height:18px;padding:0;accent-color:var(--brand);margin:2px 0 0;flex:none}
@@ -722,8 +729,19 @@ function slider(
       return `<a href="${to(filter, change(value))}"${kind ? ` class="${kind}"` : ""}${index === at ? ' aria-current="true"' : ""}>${esc(text)}</a>`;
     })
     .join("");
-  return `<div class="pick-row"><span class="label">${label} <b>${esc(shown)}</b></span><div class="track" role="group" aria-label="${esc(label)}">${links}</div></div>`;
+  const range = `<input type="range" min="0" max="${all.length - 1}" value="${at}" aria-label="${esc(label)}" aria-valuetext="${esc(shown)}">`;
+  return `<div class="pick-row"><span class="label">${label} <b>${esc(shown)}</b></span><div class="track"${atLeast ? ' data-up=""' : ""} style="--n:${all.length}" role="group" aria-label="${esc(label)}">${range}${links}</div></div>`;
 }
+
+/**
+ * The one script of the pages: dragging a slider moves its fill and label, and letting go opens the
+ * link of the step it stopped on. The links stay, so a click on a step works without it. The
+ * Content-Security-Policy admits exactly this text by its hash.
+ */
+export const SLIDER_SCRIPT =
+  'for(const r of document.querySelectorAll(".track input")){const t=r.parentElement,l=t.querySelectorAll("a"),b=t.parentElement.querySelector("b"),show=()=>{const i=+r.value;l.forEach((a,j)=>{a.classList.toggle("in","up"in t.dataset?j>=i:i===0||j<=i);a.classList.toggle("on",j===i)});b.textContent=l[i].textContent;r.setAttribute("aria-valuetext",l[i].textContent)};r.addEventListener("input",show);r.addEventListener("change",()=>{location.href=l[r.value].href})}';
+/** The base64 SHA-256 of SLIDER_SCRIPT, as the Content-Security-Policy names it; a test checks it. */
+export const SLIDER_HASH = "sha256-z+ULafiRx/3Ix2DGFupLcjl3Y9HKEL0b+d8993+HELk=";
 
 /** The steps of a slider that the offers reach: up to the first one at or above the largest value. */
 function reach(steps: number[], largest: number): number[] {
@@ -944,6 +962,7 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
       banner(lang, notice) +
       ownedCard(lang, owned, currency) +
       `<section class="card"><h2>${tx(lang, "What Hetzner offers")}</h2>${filters(lang, rows, filter, currency)}</section>` +
+      `<script>${SLIDER_SCRIPT}</script>` +
       `<section class="card"><p class="small">${tx(lang, "{shown} of {all} offers. Prices are net, without VAT and without the Primary IPv4.", { shown: shown.length, all: rows.length })}</p>${lockedNote}${list}</section>`,
   );
 }

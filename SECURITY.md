@@ -23,6 +23,6 @@ Only the latest commit of the default branch is supported.
 - The settings cannot change while the catcher watches, during a paid test order or while a create action is followed.
 - The setup only reads from Hetzner.
 - Every button is a form post; a post whose `Origin` is not the Worker's own is refused, and the cookie is `SameSite=Strict`.
-- The pages contain no script. Every value is escaped, and a content security policy allows nothing but inline styles and forms that post to the Worker itself.
+- The pages contain one script, on the server list: it turns a dragged slider into a click on the step it stops on. Every value is escaped, and a content security policy allows nothing but that script, named by its SHA-256 hash, inline styles and forms that post to the Worker itself.
 - An unexpected error is reported by its class name only, because its text may carry a URL or a header.
 - Dependencies are development tools only; the deployed Worker has none.

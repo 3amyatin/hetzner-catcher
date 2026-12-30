@@ -2,6 +2,7 @@ import { listDurableObjectIds, reset, runDurableObjectAlarm } from "cloudflare:t
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, it, describe as suite, vi } from "vitest";
 import { loadConfig, Transient } from "../src/catcher";
+import { SLIDER_HASH } from "../src/page";
 import { runtime } from "../src/runtime";
 import { cloud, type Failure, type FakeCloud, LOCATIONS, serverType } from "./fake-cloud";
 import { ADMIN_KEY, CONFIG, SETTINGS } from "./helpers";
@@ -642,7 +643,7 @@ suite("every page of the setup", () => {
     responses.push(await call("/setup", { cookie }));
     for (const response of responses) {
       expect(response.headers.get("Content-Security-Policy")).toBe(
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        `default-src 'none'; script-src '${SLIDER_HASH}'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       );
       expect(response.headers.get("Cache-Control")).toBe("no-store");
       const shown = await response.text();

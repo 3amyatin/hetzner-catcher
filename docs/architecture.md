@@ -23,7 +23,7 @@ Free plan of Cloudflare Workers, as documented on 2026-12-01: 100,000 Durable Ob
 - `src/object.ts`: the Durable Object. Its RPC methods answer with an English `message` and the same words as `say`, phrases the pages translate.
 - `src/index.ts`: the Worker. Sign-in, the language cookie, routes, `/healthz`, the cron trigger and its heartbeat.
 - `src/auth.ts`: the optional sign-in through OpenID Connect or Cloudflare Access and the heartbeat URL, read from the Worker secrets. [Why](decisions/2026-12-30-sign-in-through-a-provider.md).
-- `src/page.ts`: the server-rendered pages: Status, Servers, History, Settings (the wizard and the one-page form). No script; filters, sliders and buttons are plain links and forms.
+- `src/page.ts`: the server-rendered pages: Status, Servers, History, Settings (the wizard and the one-page form). Filters, sliders and buttons are plain links and forms; one script, admitted by its hash, lets the sliders be dragged ([decision](decisions/2026-12-30-draggable-sliders.md)).
 - `src/i18n.ts`: the texts of the pages in English, German and Russian, looked up by the English wording. [Why](decisions/2026-12-29-texts-keyed-by-english.md).
 - `src/wizard.ts`: what the setup and the server list read from Hetzner, with GET requests only, and how a posted form becomes the stored settings.
 - `src/runtime.ts`: fetch, sleep and clock, replaceable by the tests and the demo.

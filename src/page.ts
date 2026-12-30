@@ -248,11 +248,11 @@ export function keyPage(lang: Lang): string {
 }
 
 /** The Worker secrets of the sign-in do not fit together. Their names are not secret. */
-export function misconfiguredPage(lang: Lang, errors: string[]): string {
+export function misconfiguredPage(lang: Lang, errors: Phrase[]): string {
   return page(
     { lang, title: "The sign-in settings are wrong", tab: "none", here: "/", signedIn: false },
     `<div class="card center"><h1 class="title">${tx(lang, "The sign-in settings are wrong")}</h1>` +
-      `<p class="hint">${tx(lang, "Fix these Worker secrets, then open this page again.")}</p>${errorList(errors)}</div>`,
+      `<p class="hint">${tx(lang, "Fix these Worker secrets, then open this page again.")}</p><ul class="fail">${errors.map((error) => `<li>${tx(lang, error.text, error.values)}</li>`).join("")}</ul></div>`,
   );
 }
 

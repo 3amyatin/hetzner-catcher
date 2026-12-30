@@ -406,6 +406,10 @@ const TEXTS = {
   "Sender address on your domain": { de: "Absenderadresse auf deiner Domain", ru: "Адрес отправителя на вашем домене" },
   "Server ready": { de: "Server bereit", ru: "Сервер готов" },
   Servers: { de: "Server", ru: "Серверы" },
+  "Set the secrets of OpenID Connect or of Cloudflare Access, not both": {
+    de: "Setze die Secrets von OpenID Connect oder von Cloudflare Access, nicht beide",
+    ru: "Задайте секреты OpenID Connect или Cloudflare Access, но не оба набора",
+  },
   "Set the Worker secret {name} to at least 24 characters without spaces, then open this page again.": {
     de: "Setze das Worker-Secret {name} auf mindestens 24 Zeichen ohne Leerzeichen und öffne diese Seite dann erneut.",
     ru: "Задайте секрет Worker {name} длиной не меньше 24 символов без пробелов и откройте страницу снова.",
@@ -716,6 +720,12 @@ const TEXTS = {
   },
   "you have {count}": { de: "du hast {count}", ru: "у вас {count}" },
   "{currency} per month": { de: "{currency} pro Monat", ru: "{currency} в месяц" },
+  "{name} is missing": { de: "{name} fehlt", ru: "{name} не задан" },
+  "{name} must be a host name like team.cloudflareaccess.com": {
+    de: "{name} muss ein Hostname wie team.cloudflareaccess.com sein",
+    ru: "{name} должен быть именем хоста, например team.cloudflareaccess.com",
+  },
+  "{name} must be an https URL": { de: "{name} muss eine https-URL sein", ru: "{name} должен быть URL с https" },
   "{name}: {type} in {location}": { de: "{name}: {type} in {location}", ru: "{name}: {type} в {location}" },
   "{n} days": { de: "{n} Tage", ru: "{n} дн." },
   "{n} h": { de: "{n} Std.", ru: "{n} ч" },

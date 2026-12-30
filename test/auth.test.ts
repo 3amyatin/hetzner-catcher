@@ -123,25 +123,29 @@ suite("the settings of the sign-in", () => {
   });
 
   it("says what is missing or wrong", () => {
+    const missing = (name: string) => ({ text: "{name} is missing", values: { name } });
     expect(signInMode({ HETZNER_CATCHER_OIDC_ISSUER: "http://id.example" })).toEqual({
       errors: [
-        "HETZNER_CATCHER_OIDC_CLIENT_ID is missing",
-        "HETZNER_CATCHER_OIDC_CLIENT_SECRET is missing",
-        "HETZNER_CATCHER_OIDC_ALLOWED is missing",
-        "HETZNER_CATCHER_OIDC_ISSUER must be an https URL",
+        missing("HETZNER_CATCHER_OIDC_CLIENT_ID"),
+        missing("HETZNER_CATCHER_OIDC_CLIENT_SECRET"),
+        missing("HETZNER_CATCHER_OIDC_ALLOWED"),
+        { text: "{name} must be an https URL", values: { name: "HETZNER_CATCHER_OIDC_ISSUER" } },
       ],
     });
     expect(signInMode({ ...OIDC, HETZNER_CATCHER_OIDC_ISSUER: "not a url" })).toEqual({
-      errors: ["HETZNER_CATCHER_OIDC_ISSUER must be an https URL"],
+      errors: [{ text: "{name} must be an https URL", values: { name: "HETZNER_CATCHER_OIDC_ISSUER" } }],
     });
     expect(signInMode({ HETZNER_CATCHER_ACCESS_TEAM_DOMAIN: "https://team.example" })).toEqual({
       errors: [
-        "HETZNER_CATCHER_ACCESS_AUDIENCE is missing",
-        "HETZNER_CATCHER_ACCESS_TEAM_DOMAIN must be a host name like team.cloudflareaccess.com",
+        missing("HETZNER_CATCHER_ACCESS_AUDIENCE"),
+        {
+          text: "{name} must be a host name like team.cloudflareaccess.com",
+          values: { name: "HETZNER_CATCHER_ACCESS_TEAM_DOMAIN" },
+        },
       ],
     });
     expect(signInMode({ ...OIDC, ...ACCESS })).toEqual({
-      errors: ["Set the secrets of OpenID Connect or of Cloudflare Access, not both"],
+      errors: [{ text: "Set the secrets of OpenID Connect or of Cloudflare Access, not both" }],
     });
   });
 
@@ -155,6 +159,11 @@ suite("the settings of the sign-in", () => {
     const page = await response.text();
     expect(page).toContain("The sign-in settings are wrong");
     expect(page).toContain("HETZNER_CATCHER_OIDC_CLIENT_ID is missing");
+    const german = await call("/", {
+      settings: { HETZNER_CATCHER_OIDC_ISSUER: ISSUER },
+      headers: { "Accept-Language": "de" },
+    });
+    expect(await german.text()).toContain("HETZNER_CATCHER_OIDC_CLIENT_ID fehlt");
     expect((await call("/healthz", { settings: { ...OIDC, ...ACCESS } })).status).toBe(503);
     expect(await objects()).toBe(0);
   });

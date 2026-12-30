@@ -1,3 +1,4 @@
+import type { Phrase } from "./i18n";
 import { runtime } from "./runtime";
 
 /**
@@ -52,17 +53,18 @@ function https(text: string): boolean {
 const HOSTNAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 /** The sign-in of this Worker, or what is wrong with its settings. */
-export function signIn(environment: Record<string, unknown>): SignIn | { errors: string[] } {
-  const errors: string[] = [];
+export function signIn(environment: Record<string, unknown>): SignIn | { errors: Phrase[] } {
+  const errors: Phrase[] = [];
+  const missing = (name: string): Phrase => ({ text: "{name} is missing", values: { name } });
   const oidc = Object.values(OIDC).filter((name) => value(environment, name));
   const access = Object.values(ACCESS).filter((name) => value(environment, name));
   if (oidc.length && access.length) {
-    return { errors: ["Set the secrets of OpenID Connect or of Cloudflare Access, not both"] };
+    return { errors: [{ text: "Set the secrets of OpenID Connect or of Cloudflare Access, not both" }] };
   }
   if (oidc.length) {
-    for (const name of Object.values(OIDC)) if (!oidc.includes(name)) errors.push(`${name} is missing`);
+    for (const name of Object.values(OIDC)) if (!oidc.includes(name)) errors.push(missing(name));
     const issuer = value(environment, OIDC.issuer);
-    if (issuer && !https(issuer)) errors.push(`${OIDC.issuer} must be an https URL`);
+    if (issuer && !https(issuer)) errors.push({ text: "{name} must be an https URL", values: { name: OIDC.issuer } });
     if (errors.length) return { errors };
     return {
       kind: "oidc",
@@ -73,9 +75,10 @@ export function signIn(environment: Record<string, unknown>): SignIn | { errors:
     };
   }
   if (access.length) {
-    for (const name of Object.values(ACCESS)) if (!access.includes(name)) errors.push(`${name} is missing`);
+    for (const name of Object.values(ACCESS)) if (!access.includes(name)) errors.push(missing(name));
     const team = value(environment, ACCESS.team);
-    if (team && !HOSTNAME.test(team)) errors.push(`${ACCESS.team} must be a host name like team.cloudflareaccess.com`);
+    if (team && !HOSTNAME.test(team))
+      errors.push({ text: "{name} must be a host name like team.cloudflareaccess.com", values: { name: ACCESS.team } });
     if (errors.length) return { errors };
     return { kind: "access", team: team as string, audience: value(environment, ACCESS.audience) as string };
   }

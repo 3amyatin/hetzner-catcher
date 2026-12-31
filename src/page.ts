@@ -825,7 +825,7 @@ function recent(lang: Lang, runs: Run[], now: number): string {
     .map(
       (run) =>
         `<tr><td class="num">${clock(run.armedAt)}</td><td class="mono">${esc(run.wanted.map((entry) => entry.name).join(", "))}</td>` +
-        `<td class="num">${esc(span(lang, (run.endedAt ?? now) - run.armedAt))}</td><td>${outcome(lang, run)}</td></tr>`,
+        `<td class="num">${esc(span(lang, (run.endedAt ?? now) - run.armedAt))}</td><td>${outcome(lang, run, "/history")}</td></tr>`,
     )
     .join("");
   return (
@@ -860,7 +860,8 @@ export function statusPage(lang: Lang, view: View, around: Around, notice?: Answ
 // ---------------------------------------------------------------------------------------------
 // History
 
-function outcome(lang: Lang, run: Run): string {
+/** The result of a search; `at` is the page that holds the cards of the purchases. */
+function outcome(lang: Lang, run: Run, at = ""): string {
   const tags: Record<Run["outcome"], [string, Key]> = {
     watching: ["now", "watching"],
     paused: ["off", "paused"],
@@ -871,7 +872,7 @@ function outcome(lang: Lang, run: Run): string {
   let detail = "";
   if (run.result) {
     const result = run.result;
-    detail = `<a href="#bought-${run.run}">${tx(lang, "{name}: {type} in {location}", {
+    detail = `<a href="${at}#bought-${run.run}">${tx(lang, "{name}: {type} in {location}", {
       name: result.name,
       type: String(result.server_type),
       location: String(result.location),

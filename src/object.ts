@@ -149,7 +149,6 @@ export interface Run {
   result?: Result;
 }
 
-/** What the server list needs: the rows, or why there are none. */
 /**
  * The servers of the project for the Catcher page: the list, why it could not be read, "watching"
  * while a search runs (the page reloads every few seconds and should not spend Hetzner's request
@@ -157,6 +156,7 @@ export interface Run {
  */
 export type Yours = Owned[] | { say: Phrase[] } | "watching" | "none";
 
+/** What the server list needs: the rows, or why there are none. */
 export type Servers =
   | { step: "token" }
   | { step: "failed"; say: Phrase[] }

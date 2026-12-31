@@ -928,6 +928,7 @@ suite("the server list and the catch list", () => {
     expect(home).toContain("The other servers of the project are listed once a Hetzner token is saved.");
     expect(home).not.toContain('<b class="mono">marker</b>');
     expect(home).toContain('<a href="/history">Every search and every purchase in History</a>');
+    expect(home).toContain('<a href="/history#bought-1">target: cx43 in nbg1</a>');
     expect(home).toContain('<span class="tag ok">bought</span>');
     await page("/setup/token", { token: "hetzner-secret" });
     home = await page("/");

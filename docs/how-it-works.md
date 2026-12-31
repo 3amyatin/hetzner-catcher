@@ -20,13 +20,12 @@ One Worker and one Durable Object on the free plan of Cloudflare Workers: see [A
 
 ## Settings
 
-The Worker itself needs one setting, the secret `HETZNER_CATCHER_ADMIN_KEY`: your password for the status page, at least 24 characters without spaces. Optional Worker secrets add a sign-in through OpenID Connect or Cloudflare Access and a heartbeat URL: see [the README](../README.md#your-own-address-sign-in-and-monitoring). Everything else is entered on the page **Settings**, and the Worker keeps it in its Durable Object.
+The Worker itself needs one setting, the secret `HETZNER_CATCHER_ADMIN_KEY`: your password for the status page, at least 24 characters without spaces. Optional Worker secrets add a sign-in through OpenID Connect or Cloudflare Access and a heartbeat URL: see [the README](../README.md#your-own-address-sign-in-and-monitoring). Everything else is entered from the **Catcher** page, and the Worker keeps it in its Durable Object.
 
-**Set up** leads through eight steps, one per page, each with links to where a value comes from and a recommended choice: the Hetzner token, what to catch, favourite locations, the new server, notifications, checks and reports, the free test, and the start. Each step saves only its own settings and goes on only once they are usable; the bar on top shows which steps are done and leads back to any of them. **All settings on one page** is the same form in one piece. The token is checked with one read request and stored only when Hetzner accepts it. The steps propose:
+The Catcher page shows every setting as a checklist: the Hetzner token, what to catch, the new server, notifications, checks and reports, then the free test and the start. Each item says in a sentence what is set, and its **Edit** opens one editor, with links to where a value comes from and a recommended choice. Save keeps only that editor's settings and returns to the Catcher page; on a first run it leads to the next item that is not done. While the catcher watches, every item but the notifications is locked until you pause. The token is checked with one read request and stored only when Hetzner accepts it. The editors propose:
 
-- **What to catch:** the cheapest type that is in stock now, else the cheapest.
-- **Favourite locations:** an ordered list with Up, Down and Remove; the locations near you, by the time zone Cloudflare reports for your browser, are marked.
-- **The new server:** the newest Ubuntu with long-term support.
+- **What to catch:** the server types with their limits and the locations, both as ordered lists with Up, Down and Remove; the first of each is tried first. A new type starts at today's price, the cheapest in stock is recommended, and the locations near you, by the time zone Cloudflare reports for your browser, are marked. The buttons change the page, not the settings: Save keeps the lists. **Add to catch list** on the Servers page adds the row's type at the end and its location if it is missing.
+- **The new server:** the newest Ubuntu with long-term support, chosen with buttons like the server of the project check.
 - **Notifications:** Pushover, when a purchase should wake you.
 - **Checks and reports:** a check every 15 seconds.
 
@@ -53,7 +52,7 @@ The order contains the name, the type, the location, the image, the SSH keys, th
 - The form proposes the price of today, rounded up to cents, as the cap of each type. Nothing is stored before you save, and saving orders nothing.
 - A missing or malformed setting is listed on the status page and blocks every action until it is corrected.
 - A secret is never shown again: its field stays empty and says "set". Leave it empty to keep the stored value.
-- The settings can change only while the catcher is at rest: not while it watches, during a paid test order or while a create action is followed. **Servers** adds a type to the list or removes one at the same times only; an added type gets today's price as its limit.
+- The settings can change only while the catcher is at rest: not while it watches, during a paid test order or while a create action is followed. **Servers** adds a type to the list or removes one at the same times only; an added type gets today's price as its limit, and the row's location joins your locations if it is missing.
 - The notifications are the exception: their step can change them while the catcher watches, though not while an order is followed. The new channel gets one test message first, and nothing changes when it fails, so a search never goes on with a channel that does not reach you. The start checks that already passed stay passed.
 - When settings are saved, the notification channel that was in force before gets one message, "the settings were changed on the status page". It is your signal if somebody else holds the admin key.
 - **Delete settings** removes all of them, the token included. Once a purchase is settled the Worker deletes the token on its own and keeps the rest, so a second catch needs only a new token.
@@ -83,7 +82,13 @@ While armed, the catcher tells you about stock it does not order:
 - **Above the cap.** A wanted type in stock above its cap is told at once, and again every few hours while it stays in stock (**Hours between reminders**, default 1). An offer is told at most once per that period, even when it flaps in and out of stock; with 0 it is told once per search. An offer in a new location is told at once. Nothing is ordered: to take it, pause, raise the limit and start watching again.
 - **Gone.** An offer that was in stock at the last poll and is not anymore is told, within the cap or above it, at most once per reminder period. Within the cap this means Hetzner refused the order as out of stock.
 
-While armed, the catcher sends a daily report at the time of day you set, 08:00 by default, in the time zone you chose; the first one goes at the first such time after the start. It says how long the catcher has run, how many polls it made, what Hetzner offers now and whether the last poll failed. A report that cannot be delivered waits for the next day. Before the first save the setup proposes the time zone Cloudflare reports for your browser, because the pages run no scripts that could read it from the browser itself; afterwards an empty zone means UTC. A time that the clock skips at a change to daylight saving time counts right after the gap, and one that it repeats counts at its first occurrence. It is on by default; untick it under **Settings** to switch it off.
+While armed, the catcher sends a daily report at the time of day you set, 08:00 by default, in the time zone you chose; the first one goes at the first such time after the start. It says how long the catcher has run, how many polls it made, what Hetzner offers now and whether the last poll failed. A report that cannot be delivered waits for the next day. Before the first save the editor proposes the time zone Cloudflare reports for your browser, because the pages run no scripts that could read it from the browser itself; afterwards UTC is the zone unless you chose another. The zones of your locations are offered as buttons too, and every other zone is behind **Another zone**. A time that the clock skips at a change to daylight saving time counts right after the gap, and one that it repeats counts at its first occurrence. It is on by default; untick it under **Checks and reports** to switch it off.
+
+## The pages
+
+- **Catcher** is home: the checklist of settings, what you are waiting for, **Your servers** and the last three searches. Your servers are the servers of the Hetzner project, the ones the catcher bought marked "caught by the catcher"; they are read with two GET requests when the page opens, never while a search runs. After a purchase, when the token is deleted, the purchases are shown from the history.
+- **Servers** lists every type in every location with its price. A click on a column heading sorts by it, a second click turns it over; on a phone the headings become a row of sort chips and the rows become cards. The filters and the column switches are folded into one panel, and each filter in force shows as a chip that clears it.
+- **History** keeps the bought servers and every search.
 
 ## The buttons
 

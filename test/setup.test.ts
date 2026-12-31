@@ -174,9 +174,10 @@ suite("the setup, from nothing to a passing preflight", () => {
       'value="type:add:cx43"',
       'value="type:add:cax31"',
       'value="location:add:hel1"',
-      "ubuntu-24.04</option>",
+      'name="image" value="ubuntu-24.04" checked><span>ubuntu-24.04 ★</span>',
       'name="key" value="deploy-key"',
-      "<option>marker</option>",
+      'name="marker" value="" checked><span>none</span>',
+      'name="marker" value="marker">',
       'value="https://ntfy.sh/hetzner-catcher-',
       "net in EUR",
       "sold out",
@@ -205,20 +206,44 @@ suite("the setup, from nothing to a passing preflight", () => {
     expect(fake.orders()).toEqual([]);
   });
 
-  it("proposes the time zone of the browser until one is stored", async () => {
+  it("proposes the time zone of the browser until one is stored, and those of the locations", async () => {
     await seed({ HETZNER_CATCHER_INTERVAL: undefined });
-    const proposed = await (await call("/setup/step/6", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
-    expect(proposed).toContain("<option selected>Europe/Berlin</option>");
+    const at = async (timezone?: string): Promise<string> =>
+      (await call("/setup/step/6", { cookie, cf: timezone ? { timezone } : undefined })).text();
+    const proposed = await at("Europe/Paris");
+    expect(proposed).toContain('name="time_zone" value="Europe/Paris" checked><span>Europe/Paris, your browser</span>');
+    for (const zone of ["", "Europe/Berlin", "Europe/Helsinki"]) {
+      expect(proposed).toContain(`name="time_zone" value="${zone}">`);
+    }
     expect(proposed).toContain('name="report_time" value=""');
-    expect(await page("/setup/step/6")).not.toContain("<option selected>Europe/Berlin</option>");
+    expect(await at()).toContain('name="time_zone" value="" checked><span>UTC</span>');
     // After a save without a zone, UTC stays chosen whatever the browser's place.
     await seed({ HETZNER_CATCHER_INTERVAL: "15" });
-    const saved = await (await call("/setup/step/6", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
-    expect(saved).not.toContain("<option selected>Europe/Berlin</option>");
+    const saved = await at("Europe/Paris");
+    expect(saved).toContain('name="time_zone" value="" checked>');
+    expect(saved).toContain('name="time_zone" value="Europe/Paris">');
     await seed({ HETZNER_CATCHER_TIME_ZONE: "Asia/Tokyo", HETZNER_CATCHER_REPORT_TIME: "07:30" });
-    const stored = await (await call("/setup/step/6", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
-    expect(stored).toContain("<option selected>Asia/Tokyo</option>");
+    const stored = await at("Europe/Paris");
+    expect(stored).toContain('name="time_zone" value="Asia/Tokyo" checked>');
     expect(stored).toContain('name="report_time" value="07:30"');
+    // The full list is behind "another zone", and what is chosen there wins.
+    expect(stored).toContain('<summary>Another zone</summary><select name="time_zone_other">');
+    await call("/setup/step/6", {
+      cookie,
+      form: { interval: "15", time_zone: "Europe/Berlin", time_zone_other: "America/Chicago", go: "next" },
+    });
+    expect((await storage()).settings?.HETZNER_CATCHER_TIME_ZONE).toBe("America/Chicago");
+    await call("/setup/step/6", {
+      cookie,
+      form: { interval: "15", time_zone: "Europe/Berlin", time_zone_other: "", go: "next" },
+    });
+    expect((await storage()).settings?.HETZNER_CATCHER_TIME_ZONE).toBe("Europe/Berlin");
+  });
+
+  it("chooses with buttons: no dropdown in the editors but the full list of time zones", async () => {
+    await seed();
+    const selects = [...(await editors()).matchAll(/<select name="([^"]+)"/g)].map(([, name]) => name);
+    expect(selects).toEqual(["time_zone_other"]);
   });
 
   it("shows the stored choices again, and no stored secret", async () => {
@@ -237,8 +262,8 @@ suite("the setup, from nothing to a passing preflight", () => {
       'name="cap:cx43" value="16.00"',
       'value="type:add:cx23">+ cx23 <span class="small">8 vCPU, 16 GB RAM, 160 GB disk, x86 · 4.49</span>',
       '<input type="hidden" name="location:hel1" value="3">',
-      "<option selected>ubuntu-24.04</option>",
-      "<option selected>marker</option>",
+      'name="image" value="ubuntu-24.04" checked>',
+      'name="marker" value="marker" checked>',
       'name="key" value="deploy-key" checked',
       'name="notify" value="telegram" checked',
       'name="telegram_chat_id" value="42"',
@@ -270,8 +295,8 @@ suite("the setup, from nothing to a passing preflight", () => {
     await seed({ HETZNER_CATCHER_IMAGE: "rocky-10", HETZNER_CATCHER_PROJECT_MARKER: "gone" });
     fake.sshKeys = [];
     const shown = await page("/setup/step/4");
-    expect(shown).toContain("<option selected>rocky-10</option>");
-    expect(shown).toContain("<option selected>gone</option>");
+    expect(shown).toContain('name="image" value="rocky-10" checked>');
+    expect(shown).toContain('name="marker" value="gone" checked>');
     expect(shown).toContain("This project has no SSH key yet.");
   });
 
@@ -962,7 +987,7 @@ suite("the wizard, one step per page", () => {
     });
 
     shown = await page("/setup/step/4");
-    expect(shown).toContain("<option selected>ubuntu-24.04</option>");
+    expect(shown).toContain('name="image" value="ubuntu-24.04" checked>');
     expect(shown).toContain("the newest Ubuntu with long-term support");
     expect(await go("/setup/step/4", { name: "target", image: "ubuntu-24.04", key: "deploy-key", go: "next" })).toBe(
       "/setup/notify",

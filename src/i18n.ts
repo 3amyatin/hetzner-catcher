@@ -115,10 +115,6 @@ const TEXTS = {
   "Delete settings": { de: "Einstellungen löschen", ru: "Удалить настройки" },
   Disk: { de: "Festplatte", ru: "Диск" },
   "E-mail, sent by Cloudflare": { de: "E-Mail, versandt über Cloudflare", ru: "E-mail через Cloudflare" },
-  "Empty is 08:00. The time zone is proposed from where your browser is.": {
-    de: "Leer ist 08:00. Die Zeitzone wird nach dem Standort deines Browsers vorgeschlagen.",
-    ru: "Пусто — 08:00. Часовой пояс предложен по местоположению вашего браузера.",
-  },
   "Enter the Hetzner API token first.": {
     de: "Gib zuerst den Hetzner-API-Token ein.",
     ru: "Сначала введите API-токен Hetzner.",
@@ -920,6 +916,14 @@ const TEXTS = {
     de: "Wähle mindestens einen Servertyp und einen Standort.",
     ru: "Выберите хотя бы один тип сервера и одну локацию.",
   },
+  "Another zone": { de: "Andere Zeitzone", ru: "Другой пояс" },
+  "Empty is 08:00.": { de: "Leer ist 08:00.", ru: "Пусто — это 08:00." },
+  "Proposed: the zone of your browser and those of your locations. A zone chosen in the list wins.": {
+    de: "Vorgeschlagen: die Zeitzone deines Browsers und die deiner Standorte. Eine in der Liste gewählte Zone gilt vorrangig.",
+    ru: "Предложены пояс вашего браузера и пояса ваших локаций. Пояс, выбранный в списке, важнее.",
+  },
+  "Time zone of the report": { de: "Zeitzone des Berichts", ru: "Часовой пояс отчёта" },
+  "{zone}, your browser": { de: "{zone}, dein Browser", ru: "{zone}, ваш браузер" },
 } satisfies Record<string, { de: string; ru: string }>;
 
 export type Key = keyof typeof TEXTS;

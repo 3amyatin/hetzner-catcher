@@ -10,6 +10,7 @@ import {
   type Row,
   recommendedImage,
   STEP_SETTINGS,
+  ZONES,
   zonesFor,
 } from "./wizard";
 
@@ -122,6 +123,12 @@ pre{margin:0;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:
 .fav .moves{margin-left:auto;display:flex;gap:6px}
 .fav .what{flex:1 1 160px;min-width:0}.fav .what .small{display:block}
 .fav .limit{display:flex;align-items:center;gap:6px}.fav .limit input{width:88px}
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.choice{position:relative}.choice input{position:absolute;opacity:0;width:1px;height:1px}
+.choice span{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--line);border-radius:99px;cursor:pointer;font-size:14px}
+.choice input:checked+span{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand);font-weight:600}
+.choice input:focus-visible+span{outline:2px solid var(--brand);outline-offset:2px}
+fieldset.group{border:0;padding:0;margin:0 0 16px}fieldset.group legend{padding:0;font-weight:700}
 .adds{margin:4px 0 16px}.adds summary{cursor:pointer;font-weight:600}.adds .row{margin-top:10px}
 .bought{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 .bought .type:target{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
@@ -1448,31 +1455,58 @@ function catchFields(lang: Lang, setup: FormSetup): string {
   );
 }
 
+/** One choice among a few, as buttons: radio inputs drawn as chips. */
+function choices(name: string, options: { value: string; label: string }[], chosen: string | undefined): string {
+  const one = ({ value, label }: { value: string; label: string }): string =>
+    `<label class="choice"><input type="radio" name="${esc(name)}" value="${esc(value)}"${value === chosen ? " checked" : ""}><span>${label}</span></label>`;
+  return `<div class="choices">${options.map(one).join("")}</div>`;
+}
+
+/** A labelled group of controls that are not one input: a fieldset, so that no label holds another. */
+function group(label: string, control: string, hint = ""): string {
+  return `<fieldset class="group"><legend>${label}</legend>${control}${hint ? `<span class="small">${hint}</span>` : ""}</fieldset>`;
+}
+
 /** Name, system, SSH keys and the marker server. */
-function serverFields(lang: Lang, setup: FormSetup, advise: boolean): string {
+function serverFields(lang: Lang, setup: FormSetup): string {
   const { project, values } = setup;
   const keys = split(values.SSH_KEYS);
   const best = recommendedImage(project.images);
   const sshKeys = project.sshKeys.length
     ? project.sshKeys.map((name) => tick("key", name, esc(name), keys.includes(name))).join("")
     : `<p class="hint">${tx(lang, "This project has no SSH key yet.")} ${link(LINKS.sshKeys, tx(lang, "Upload one first"))}, ${tx(lang, "then reload this page.")}</p>`;
-  const image = advise && values.IMAGE === undefined ? best : values.IMAGE;
+  const image = values.IMAGE ?? best;
+  // The recommended system first; a stored one the project no longer offers stays, so that saving keeps it.
+  const images = [
+    ...(values.IMAGE && !project.images.includes(values.IMAGE) ? [values.IMAGE] : []),
+    ...(best ? [best] : []),
+    ...project.images.filter((name) => name !== best),
+  ];
+  const marker = values.PROJECT_MARKER;
+  const servers = [...(marker && !project.servers.includes(marker) ? [marker] : []), ...project.servers];
   return (
     field(tx(lang, "Name"), input("name", values.NAME, " required"), tx(lang, "A lowercase hostname, like web-2.")) +
-    field(
+    group(
       tx(lang, "System"),
-      select("image", project.images, image, t(lang, "choose")),
-      advise && best
-        ? `${recommended(lang, "the newest Ubuntu with long-term support")} <span class="mono small">${esc(best)}</span>`
-        : "",
+      choices(
+        "image",
+        images.map((name) => ({
+          value: name,
+          label: name === best ? `${esc(name)} ★` : esc(name),
+        })),
+        image,
+      ),
+      best ? recommended(lang, "the newest Ubuntu with long-term support") : "",
     ) +
     `<b>${tx(lang, "SSH keys")}</b><div style="margin-top:8px">${sshKeys}</div>` +
-    (advise
-      ? `<p class="small">${tx(lang, "Only these keys can log in to the new server; it gets no password.")} ${link(LINKS.sshKeys, tx(lang, "How SSH keys work at Hetzner"))}</p>`
-      : "") +
-    field(
+    `<p class="small">${tx(lang, "Only these keys can log in to the new server; it gets no password.")} ${link(LINKS.sshKeys, tx(lang, "How SSH keys work at Hetzner"))}</p>` +
+    group(
       tx(lang, "A server that already exists in this project"),
-      select("marker", project.servers, values.PROJECT_MARKER, t(lang, "none")),
+      choices(
+        "marker",
+        [{ value: "", label: tx(lang, "none") }, ...servers.map((name) => ({ value: name, label: esc(name) }))],
+        marker ?? "",
+      ),
       tx(lang, "Optional. Before every start it proves that the token belongs to the project you mean."),
     )
   );
@@ -1482,19 +1516,16 @@ function serverFields(lang: Lang, setup: FormSetup, advise: boolean): string {
 function notifyFields(
   lang: Lang,
   known: { values: Record<string, string>; secrets: string[]; topic?: string },
-  advise: boolean,
 ): string {
   const { values, secrets, topic } = known;
   const has = (setting: string): boolean => secrets.includes(setting);
   const channel = values.NOTIFY ?? "";
   const radio = (value: string, label: string): string =>
     tick("notify", value, `<b>${label}</b>`, channel === value, "radio");
-  const why = (text: Key): string => (advise ? `<p class="small">${tx(lang, text)}</p>` : "");
+  const why = (text: Key): string => `<p class="small">${tx(lang, text)}</p>`;
   return (
     `<fieldset><legend>${radio("pushover", "Pushover")}</legend>` +
-    (advise
-      ? `<p>${recommended(lang, "when a purchase should wake you: loud, reliable, a one-time fee for the app")}</p>`
-      : "") +
+    `<p>${recommended(lang, "when a purchase should wake you: loud, reliable, a one-time fee for the app")}</p>` +
     field(
       tx(lang, "API token of your application"),
       secret(lang, "pushover_token", has("PUSHOVER_TOKEN")),
@@ -1550,16 +1581,21 @@ function notifyFields(
 }
 
 /** Interval, reports, reminders and user data. */
-function moreFields(lang: Lang, setup: FormSetup, advise: boolean): string {
+function moreFields(lang: Lang, setup: FormSetup): string {
   const { values, secrets, zone } = setup;
   const has = (setting: string): boolean => secrets.includes(setting);
+  // The browser's zone is proposed only until this item was saved once: afterwards no stored zone means UTC.
+  const chosen = values.TIME_ZONE ?? (values.INTERVAL === undefined && zone ? zone : "");
+  const zones = [
+    ...new Set([zone, values.TIME_ZONE, ...split(values.LOCATIONS).map((name) => ZONES[name])].filter(Boolean)),
+  ] as string[];
+  const label = (name: string): string =>
+    name === zone ? tx(lang, "{zone}, your browser", { zone: name }) : esc(name);
   return (
     field(
       tx(lang, "Seconds between checks"),
-      `<input class="num" type="number" name="interval" value="${esc(values.INTERVAL ?? (advise ? "15" : ""))}" min="4" max="3600" placeholder="15">`,
-      advise
-        ? recommended(lang, "15 seconds: fast enough to win a free server, well within Hetzner's request limit")
-        : "",
+      `<input class="num" type="number" name="interval" value="${esc(values.INTERVAL ?? "15")}" min="4" max="3600" placeholder="15">`,
+      recommended(lang, "15 seconds: fast enough to win a free server, well within Hetzner's request limit"),
     ) +
     tick(
       "daily_report",
@@ -1569,17 +1605,20 @@ function moreFields(lang: Lang, setup: FormSetup, advise: boolean): string {
     ) +
     field(
       tx(lang, "Time of the daily report"),
-      `<span class="row" style="margin:0"><input type="time" name="report_time" value="${esc(values.REPORT_TIME ?? "")}" placeholder="08:00">` +
-        // Proposed only until this part was saved once: afterwards no stored zone means UTC, the empty option.
-        // The one-page form saves it with the name; the wizard on its own step, which also saves the interval.
-        select(
-          "time_zone",
-          Intl.supportedValuesOf("timeZone"),
-          values.TIME_ZONE ?? ((advise ? values.INTERVAL : values.NAME) === undefined ? zone : undefined),
-          "UTC",
-        ) +
-        `</span>`,
-      tx(lang, "Empty is 08:00. The time zone is proposed from where your browser is."),
+      `<input type="time" name="report_time" value="${esc(values.REPORT_TIME ?? "")}" placeholder="08:00">`,
+      tx(lang, "Empty is 08:00."),
+    ) +
+    group(
+      tx(lang, "Time zone of the report"),
+      choices(
+        "time_zone",
+        [{ value: "", label: "UTC" }, ...zones.map((name) => ({ value: name, label: label(name) }))],
+        chosen,
+      ) +
+        `<details class="adds"><summary>${tx(lang, "Another zone")}</summary>` +
+        select("time_zone_other", Intl.supportedValuesOf("timeZone"), undefined, t(lang, "choose")) +
+        `</details>`,
+      tx(lang, "Proposed: the zone of your browser and those of your locations. A zone chosen in the list wins."),
     ) +
     tick(
       "server_details",
@@ -1648,14 +1687,14 @@ export function stepPage(lang: Lang, step: 2 | 4 | 6, setup: FormSetup, notice?:
   } else if (step === 4) {
     body =
       intro(lang, "server", "What the bought server is called, which system it starts with and who may log in.") +
-      serverFields(lang, setup, true);
+      serverFields(lang, setup);
   } else {
     body =
       intro(
         lang,
         "checks",
         "How often the catcher looks, and what it tells you while it waits. The defaults suit most people.",
-      ) + moreFields(lang, setup, true);
+      ) + moreFields(lang, setup);
   }
   return editorPage(lang, `/setup/step/${step}`, stepForm(`/setup/step/${step}`, lang, body), notice);
 }
@@ -1674,6 +1713,6 @@ export function notifyPage(
       "How you hear of a purchase, of types above your limit and of the daily report. Saving sends one test message, and nothing changes when it does not arrive.",
     ) +
     (watching ? `<p class="saved">${tx(lang, "The catcher keeps watching while you change this.")}</p>` : "") +
-    notifyFields(lang, known, true);
+    notifyFields(lang, known);
   return editorPage(lang, "/setup/notify", stepForm("/setup/notify", lang, body), notice);
 }

@@ -272,7 +272,8 @@ export function toRecord(form: Form, stored: Settings): Settings {
   // An unticked box posts nothing, and nothing stored means on.
   put("DAILY_REPORT", one(form, "daily_report") === "on" ? "" : "off");
   put("REPORT_TIME", one(form, "report_time"));
-  put("TIME_ZONE", one(form, "time_zone"));
+  // The full list behind "another zone" wins over the proposed zones, because it was opened on purpose.
+  put("TIME_ZONE", one(form, "time_zone_other") || one(form, "time_zone"));
   put("SERVER_DETAILS", one(form, "server_details") === "on" ? "" : "off");
   put("OVERCAP_REMIND", one(form, "overcap_remind"));
   put("NOTIFY", one(form, "notify"));
@@ -373,6 +374,16 @@ export function recommendedImage(images: string[]): string | undefined {
     .sort((left, right) => Number(right[1]) - Number(left[1]));
   return lts[0]?.[0];
 }
+
+/** The time zone of each Hetzner location, proposed for the daily report; an unknown location proposes none. */
+export const ZONES: Record<string, string> = {
+  fsn1: "Europe/Berlin",
+  nbg1: "Europe/Berlin",
+  hel1: "Europe/Helsinki",
+  ash: "America/New_York",
+  hil: "America/Los_Angeles",
+  sin: "Asia/Singapore",
+};
 
 /** The network zones that suit a browser in this time zone, nearest first. */
 export function zonesFor(timeZone: string | undefined): string[] {

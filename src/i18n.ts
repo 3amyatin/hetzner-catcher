@@ -13,10 +13,6 @@ const TEXTS = {
     de: "0 meldet jedes Angebot einmal pro Suche.",
     ru: "0 — сообщать о каждом предложении один раз за поиск.",
   },
-  "1 is tried first. Every wanted type is tried in every wanted location.": {
-    de: "1 wird zuerst versucht. Jeder gewünschte Typ wird an jedem gewünschten Standort versucht.",
-    ru: "1 пробуется первым. Каждый нужный тип пробуется в каждой нужной локации.",
-  },
   "15 seconds: fast enough to win a free server, well within Hetzner's request limit": {
     de: "15 Sekunden: schnell genug für einen frei werdenden Server, deutlich unter Hetzners Anfragelimit",
     ru: "15 секунд: достаточно быстро, чтобы успеть к освободившемуся серверу, и с запасом в пределах лимита запросов Hetzner",
@@ -50,8 +46,6 @@ const TEXTS = {
   Add: { de: "Hinzufügen", ru: "Добавить" },
   "Add to catch list": { de: "Zur Beobachtungsliste", ru: "Добавить в список" },
   "Address of your topic": { de: "Adresse deines Topics", ru: "Адрес вашего топика" },
-  "All settings on one page": { de: "Alle Einstellungen auf einer Seite", ru: "Все настройки на одной странице" },
-  "All settings on one page.": { de: "Alle Einstellungen auf einer Seite.", ru: "Все настройки на одной странице." },
   "An order is running; try again in a minute.": {
     de: "Eine Bestellung läuft; versuch es in einer Minute nochmal.",
     ru: "Идёт заказ; попробуйте через минуту.",
@@ -67,7 +61,6 @@ const TEXTS = {
   CPU: { de: "CPU", ru: "CPU" },
   "Catch list": { de: "Beobachtungsliste", ru: "В списке" },
   "Change limit": { de: "Limit ändern", ru: "Изменить лимит" },
-  "Change the Hetzner token": { de: "Hetzner-Token ändern", ru: "Сменить токен Hetzner" },
   "Change the notifications": { de: "Benachrichtigungen ändern", ru: "Изменить уведомления" },
   "Chat id": { de: "Chat-ID", ru: "ID чата" },
   "Checked {polls} times, last {ago} ago.": {
@@ -101,7 +94,6 @@ const TEXTS = {
   },
   "Cloudflare account id": { de: "Cloudflare-Konto-ID", ru: "ID аккаунта Cloudflare" },
   Columns: { de: "Spalten", ru: "Колонки" },
-  "Compare all servers and prices": { de: "Alle Server und Preise vergleichen", ru: "Сравнить все серверы и цены" },
   "Compare all servers, with filters": {
     de: "Alle Server vergleichen, mit Filtern",
     ru: "Сравнить все серверы, с фильтрами",
@@ -121,10 +113,6 @@ const TEXTS = {
   "Create an application": { de: "Anwendung anlegen", ru: "Создать приложение" },
   Created: { de: "Erstellt", ru: "Создан" },
   "Delete settings": { de: "Einstellungen löschen", ru: "Удалить настройки" },
-  "Deletes every saved setting, the Hetzner token included.": {
-    de: "Löscht alle gespeicherten Einstellungen, auch den Hetzner-Token.",
-    ru: "Удаляет все сохранённые настройки, включая токен Hetzner.",
-  },
   Disk: { de: "Festplatte", ru: "Диск" },
   "E-mail, sent by Cloudflare": { de: "E-Mail, versandt über Cloudflare", ru: "E-mail через Cloudflare" },
   "Empty is 08:00. The time zone is proposed from where your browser is.": {
@@ -137,10 +125,6 @@ const TEXTS = {
   },
   "Enter the Hetzner token": { de: "Hetzner-Token eingeben", ru: "Ввести токен Hetzner" },
   Examples: { de: "Beispiele", ru: "Примеры" },
-  "Filled in from your last choices.": {
-    de: "Ausgefüllt mit deiner letzten Auswahl.",
-    ru: "Заполнено по вашему прошлому выбору.",
-  },
   "Find my chat": { de: "Meinen Chat finden", ru: "Найти мой чат" },
   "Finish the settings": { de: "Einstellungen abschließen", ru: "Завершите настройку" },
   "Fix these Worker secrets, then open this page again.": {
@@ -199,7 +183,6 @@ const TEXTS = {
     ru: "Как часто catcher проверяет и что сообщает, пока ждёт. Значения по умолчанию подходят большинству.",
   },
   "How to create one": { de: "So legst du einen an", ru: "Как его создать" },
-  "How you are told": { de: "Wie du benachrichtigt wirst", ru: "Куда присылать уведомления" },
   "How you hear of a purchase, of types above your limit and of the daily report. Saving sends one test message, and nothing changes when it does not arrive.":
     {
       de: "Wie du von einem Kauf, von Typen über deinem Limit und vom täglichen Bericht erfährst. Speichern schickt eine Testnachricht, und nichts ändert sich, wenn sie nicht ankommt.",
@@ -225,7 +208,6 @@ const TEXTS = {
   "Looking for {types} for you": { de: "Suche {types} für dich", ru: "Ищу для вас {types}" },
   Memory: { de: "Arbeitsspeicher", ru: "Память" },
   More: { de: "Mehr", ru: "Ещё" },
-  "More options": { de: "Weitere Optionen", ru: "Дополнительно" },
   "Move {name} down": { de: "{name} nach unten", ru: "Переместить {name} вниз" },
   "Move {name} up": { de: "{name} nach oben", ru: "Переместить {name} вверх" },
   Name: { de: "Name", ru: "Имя" },
@@ -248,7 +230,6 @@ const TEXTS = {
   },
   "Not at all": { de: "Gar nicht", ru: "Никуда" },
   "Not watching": { de: "Beobachtet nicht", ru: "Не слежу" },
-  "Nothing is bought by saving.": { de: "Durch Speichern wird nichts gekauft.", ru: "Сохранение ничего не покупает." },
   "Nothing is sent. The status page is the only place where you see a purchase.": {
     de: "Es wird nichts gesendet. Einen Kauf siehst du nur auf der Statusseite.",
     ru: "Ничего не отправляется. О покупке вы узнаете только на странице статуса.",
@@ -260,7 +241,6 @@ const TEXTS = {
   "Nothing yet.": { de: "Noch nichts.", ru: "Пока ничего." },
   Notifications: { de: "Benachrichtigungen", ru: "Уведомления" },
   Now: { de: "Jetzt", ru: "Сейчас" },
-  "Offered in": { de: "Angeboten in", ru: "Где есть" },
   "One real order of the cheapest matching type, deleted right away. Stage: {stage}.": {
     de: "Eine echte Bestellung des günstigsten passenden Typs, sofort wieder gelöscht. Schritt: {stage}.",
     ru: "Один настоящий заказ самого дешёвого подходящего типа, сразу удаляется. Этап: {stage}.",
@@ -310,7 +290,6 @@ const TEXTS = {
   "Placing a paid test order": { de: "Bezahlte Testbestellung läuft", ru: "Идёт платный тестовый заказ" },
   "Price at most": { de: "Preis höchstens", ru: "Цена не выше" },
   "Price at most, {currency}": { de: "Preis höchstens, {currency}", ru: "Цена не выше, {currency}" },
-  "Price now": { de: "Preis jetzt", ru: "Цена сейчас" },
   "Prices are net per month. Types and places are tried in this order.": {
     de: "Preise netto pro Monat. Typen und Standorte werden in dieser Reihenfolge versucht.",
     ru: "Цены нетто в месяц. Типы и локации пробуются в этом порядке.",
@@ -344,22 +323,10 @@ const TEXTS = {
   "Running the start checks.": { de: "Die Startprüfungen laufen.", ru: "Идут стартовые проверки." },
   "SSH keys": { de: "SSH-Schlüssel", ru: "SSH-ключи" },
   Save: { de: "Speichern", ru: "Сохранить" },
-  "Saved, but the settings are not usable yet.": {
-    de: "Gespeichert, aber die Einstellungen sind noch nicht vollständig.",
-    ru: "Сохранено, но настройки ещё не полные.",
-  },
   "Saved.": { de: "Gespeichert.", ru: "Сохранено." },
   "Saved. A test message was sent by {channel}.": {
     de: "Gespeichert. Eine Testnachricht wurde über {channel} gesendet.",
     ru: "Сохранено. Тестовое сообщение отправлено через {channel}.",
-  },
-  "Saved. Found your chat: {chat}.": {
-    de: "Gespeichert. Dein Chat ist gefunden: {chat}.",
-    ru: "Сохранено. Ваш чат найден: {chat}.",
-  },
-  "Saved. No message to your bot was found: send it one and try again, or type the chat id.": {
-    de: "Gespeichert. Keine Nachricht an deinen Bot gefunden: schick ihm eine und versuche es noch einmal, oder gib die Chat-ID ein.",
-    ru: "Сохранено. Сообщений вашему боту не найдено: напишите ему и попробуйте снова или введите ID чата.",
   },
   "Saved. Nothing is sent from now on.": {
     de: "Gespeichert. Ab jetzt wird nichts gesendet.",
@@ -395,7 +362,6 @@ const TEXTS = {
     de: "Einstellungen gelöscht, auch der Hetzner-Token. Widerrufe den Token, wenn du ihn nicht mehr brauchst.",
     ru: "Настройки удалены, включая токен Hetzner. Отзовите токен, если он больше не нужен.",
   },
-  "Settings saved.": { de: "Einstellungen gespeichert.", ru: "Настройки сохранены." },
   "Show outdated": { de: "Veraltete zeigen", ru: "Показать устаревшие" },
   "Shown on your Pushover dashboard": {
     de: "Steht auf deinem Pushover-Dashboard",
@@ -413,8 +379,6 @@ const TEXTS = {
   Started: { de: "Gestartet", ru: "Начало" },
   State: { de: "Zustand", ru: "Состояние" },
   Status: { de: "Status", ru: "Статус" },
-  "Step by step instead": { de: "Lieber Schritt für Schritt", ru: "Лучше по шагам" },
-  "Still missing": { de: "Fehlt noch", ru: "Ещё не хватает" },
   "Stock appears after the first check.": {
     de: "Der Bestand erscheint nach der ersten Prüfung.",
     ru: "Наличие появится после первой проверки.",
@@ -606,7 +570,6 @@ const TEXTS = {
     ru: "Как называется купленный сервер, с какой системой он стартует и кто может на него входить.",
   },
   "What the types mean, at Hetzner": { de: "Was die Typen bedeuten, bei Hetzner", ru: "Что означают типы, у Hetzner" },
-  "What to buy": { de: "Was gekauft wird", ru: "Что покупать" },
   "What to catch": { de: "Was gefangen wird", ru: "Что ловить" },
   "What you are waiting for": { de: "Worauf du wartest", ru: "Чего вы ждёте" },
   Where: { de: "Wo", ru: "Где" },
@@ -617,7 +580,6 @@ const TEXTS = {
     de: "Deine frühere Auswahl bleibt erhalten. Nur der Token wird neu verlangt, weil er nach jedem Kauf gelöscht wird.",
     ru: "Ваш прежний выбор сохранён. Заново нужен только токен: он удаляется после каждой покупки.",
   },
-  "Your limit": { de: "Dein Limit", ru: "Ваш лимит" },
   "Your server {name} is being created": { de: "Dein Server {name} wird erstellt", ru: "Ваш сервер {name} создаётся" },
   "Your server {name} is ready": { de: "Dein Server {name} ist bereit", ru: "Ваш сервер {name} готов" },
   "Your server {name} was ordered, but its creation did not report success": {
@@ -652,7 +614,6 @@ const TEXTS = {
   now: { de: "jetzt", ru: "сейчас" },
   off: { de: "aus", ru: "выключен" },
   "on your list, limit {cap}": { de: "auf deiner Liste, Limit {cap}", ru: "в вашем списке, лимит {cap}" },
-  "order of {name}": { de: "Reihenfolge von {name}", ru: "порядок {name}" },
   outdated: { de: "veraltet", ru: "устарел" },
   paused: { de: "pausiert", ru: "на паузе" },
   "per month": { de: "pro Monat", ru: "в месяц" },
@@ -863,7 +824,6 @@ const TEXTS = {
     de: "Der vorhandene Server muss anders heißen als der neue.",
     ru: "Существующий сервер должен называться иначе, чем новый.",
   },
-  "The locations are saved.": { de: "Die Standorte sind gespeichert.", ru: "Локации сохранены." },
   "The name must be a lowercase hostname, like web-2.": {
     de: "Der Name muss ein Hostname in Kleinbuchstaben sein, etwa web-2.",
     ru: "Имя должно быть именем хоста строчными буквами, например web-2.",
@@ -912,14 +872,53 @@ const TEXTS = {
     de: "{name} mit {image}; SSH-Schlüssel: {keys}",
     ru: "{name} с {image}; SSH-ключи: {keys}",
   },
-  "{type} is on the catch list, up to {cap} {currency} per month. Change the limit under What to catch.": {
-    de: "{type} steht auf der Fangliste, bis {cap} {currency} pro Monat. Das Limit änderst du unter Was gefangen wird.",
-    ru: "{type} в списке ловли, до {cap} {currency} в месяц. Лимит меняется в разделе «Что ловить».",
-  },
   "Wait until the order is done": { de: "Warte, bis die Bestellung fertig ist", ru: "Дождитесь окончания заказа" },
   "I understand: every saved setting is deleted, the Hetzner token included.": {
     de: "Ich verstehe: Alle gespeicherten Einstellungen werden gelöscht, auch der Hetzner-Token.",
     ru: "Понимаю: все сохранённые настройки будут удалены, включая токен Hetzner.",
+  },
+  "Add a location": { de: "Standort hinzufügen", ru: "Добавить локацию" },
+  "Add a type": { de: "Typ hinzufügen", ru: "Добавить тип" },
+  "Hetzner offers no {type} in {location}.": {
+    de: "Hetzner bietet {type} nicht in {location} an.",
+    ru: "Hetzner не предлагает {type} в {location}.",
+  },
+  Locations: { de: "Standorte", ru: "Локации" },
+  "No type yet: add at least one.": {
+    de: "Noch kein Typ: füge mindestens einen hinzu.",
+    ru: "Типов пока нет: добавьте хотя бы один.",
+  },
+  "Not saved yet: Save keeps these changes, Cancel drops them.": {
+    de: "Noch nicht gespeichert: Speichern behält die Änderungen, Abbrechen verwirft sie.",
+    ru: "Ещё не сохранено: «Сохранить» оставит изменения, «Отмена» их отбросит.",
+  },
+  "Order the catch list and set its limits": {
+    de: "Beobachtungsliste ordnen und Limits setzen",
+    ru: "Упорядочить список и задать лимиты",
+  },
+  "Server types": { de: "Servertypen", ru: "Типы серверов" },
+  "Which server types you want, and where: the first of each list is tried first. The limit is the most you pay per month, net in {currency}; it starts at today's price.":
+    {
+      de: "Welche Servertypen du willst, und wo: Der erste jeder Liste wird zuerst versucht. Das Limit ist das Höchste, was du im Monat zahlst, netto in {currency}; es beginnt beim heutigen Preis.",
+      ru: "Какие типы серверов вам нужны и где: первый в каждом списке пробуется первым. Лимит — максимум, который вы платите в месяц, нетто в {currency}; сначала он равен сегодняшней цене.",
+    },
+  limit: { de: "Limit", ru: "лимит" },
+  "not offered now": { de: "derzeit nicht angeboten", ru: "сейчас не предлагается" },
+  "now {price}": { de: "jetzt {price}", ru: "сейчас {price}" },
+  "{types}, in {locations}": { de: "{types}, in {locations}", ru: "{types}, в {locations}" },
+  "{type} is added, up to {cap} {currency} per month, and {location} is added to your locations. Change both under What to catch.":
+    {
+      de: "{type} ist hinzugefügt, bis {cap} {currency} im Monat, und {location} ist zu deinen Standorten hinzugefügt. Beides änderst du unter „Was gefangen wird“.",
+      ru: "{type} добавлен, до {cap} {currency} в месяц, и {location} добавлена в ваши локации. Изменить и то и другое можно в разделе «Что ловить».",
+    },
+  "{type} is added, up to {cap} {currency} per month; {location} is among your locations already. Change the limit under What to catch.":
+    {
+      de: "{type} ist hinzugefügt, bis {cap} {currency} im Monat; {location} ist schon unter deinen Standorten. Das Limit änderst du unter „Was gefangen wird“.",
+      ru: "{type} добавлен, до {cap} {currency} в месяц; {location} уже есть среди ваших локаций. Лимит можно изменить в разделе «Что ловить».",
+    },
+  "Choose at least one server type and one location.": {
+    de: "Wähle mindestens einen Servertyp und einen Standort.",
+    ru: "Выберите хотя бы один тип сервера и одну локацию.",
   },
 } satisfies Record<string, { de: string; ru: string }>;
 

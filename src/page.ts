@@ -2,8 +2,8 @@ import { DEFAULT_INTERVAL, DEFAULT_REPORT_TIME, money, type Result, type Shown }
 import { type Key, LANGS, type Lang, type Phrase, t } from "./i18n";
 import { type Answer, type Owned, type Run, running, type Servers, type Setup, type View } from "./object";
 import {
-  capFor,
   explain,
+  type Kind,
   LINKS,
   NOTIFY_SETTINGS,
   type Place,
@@ -117,9 +117,12 @@ pre{margin:0;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:
 .lead{color:var(--muted);margin:0 0 18px;max-width:62ch}
 .steer{justify-content:space-between;margin-top:22px;border-top:1px solid var(--line);padding-top:16px}
 .fav{list-style:none;margin:0 0 8px;padding:0;max-width:560px}
-.fav li{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+.fav li{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
 .fav .rank{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--brand);color:var(--brand-ink);flex:none}
 .fav .moves{margin-left:auto;display:flex;gap:6px}
+.fav .what{flex:1 1 160px;min-width:0}.fav .what .small{display:block}
+.fav .limit{display:flex;align-items:center;gap:6px}.fav .limit input{width:88px}
+.adds{margin:4px 0 16px}.adds summary{cursor:pointer;font-weight:600}.adds .row{margin-top:10px}
 .bought{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 .bought .type:target{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
 .scroll{overflow-x:auto}
@@ -346,7 +349,6 @@ function types(config: Shown): string {
 export const ITEMS = [
   { id: "token", label: "Hetzner token", href: "/setup/token", settings: ["HCLOUD_TOKEN", "CURRENCY"] },
   { id: "types", label: "What to catch", href: "/setup/step/2", settings: STEP_SETTINGS[2] },
-  { id: "locations", label: "Where", href: "/setup/step/3", settings: STEP_SETTINGS[3] },
   { id: "server", label: "The new server", href: "/setup/step/4", settings: STEP_SETTINGS[4] },
   { id: "notify", label: "Notifications", href: "/setup/notify", settings: NOTIFY_SETTINGS },
   { id: "checks", label: "Checks and reports", href: "/setup/step/6", settings: STEP_SETTINGS[6] },
@@ -354,7 +356,7 @@ export const ITEMS = [
 
 export type Item = (typeof ITEMS)[number]["id"];
 
-/** What is done: the six settings items, then the test, then watching. Index 0 is the token. */
+/** What is done: the five settings items, then the test, then watching. Index 0 is the token. */
 export type Progress = boolean[];
 
 /** Which items are done, from what is stored and from the state. */
@@ -362,8 +364,7 @@ export function progress(values: Record<string, string>, secrets: string[], view
   const report = view.state.report;
   return [
     secrets.includes("HCLOUD_TOKEN"),
-    values.TYPES !== undefined,
-    values.LOCATIONS !== undefined,
+    values.TYPES !== undefined && values.LOCATIONS !== undefined,
     values.NAME !== undefined && values.IMAGE !== undefined && values.SSH_KEYS !== undefined,
     values.NOTIFY !== undefined,
     // Nothing of this item is required: until it is saved the defaults apply, so it is never open.
@@ -394,8 +395,7 @@ function problems(view: View): { said: Key[]; wrong: boolean }[] {
 /** What an item says before it was saved once. */
 const MISSING: Record<Exclude<Item, "checks">, Key> = {
   token: "Enter the API token of your Hetzner project.",
-  types: "Choose at least one server type.",
-  locations: "Choose at least one location.",
+  types: "Choose at least one server type and one location.",
   server: "Choose a name, a system and SSH keys for the new server.",
   notify: "Choose how you are told.",
 };
@@ -417,7 +417,6 @@ export function afterSave(view: View, saved: Item, extra = ""): string {
 const SAVED: Record<Item, Key> = {
   token: "The Hetzner token is saved.",
   types: "What to catch is saved.",
-  locations: "The locations are saved.",
   server: "The new server is saved.",
   notify: "The notifications are saved.",
   checks: "Checks and reports are saved.",
@@ -453,14 +452,14 @@ function summary(lang: Lang, id: Item, values: Record<string, string>, secrets: 
   }
   if (id === "types") {
     const pairs = split(values.TYPES).map((pair) => pair.split("=").map((part) => part.trim()));
-    return esc(
-      inOrder(
+    return tx(lang, "{types}, in {locations}", {
+      types: inOrder(
         lang,
         pairs.map(([name, cap]) => `${name} ≤ ${cap ?? ""} ${currency}`.trim()),
       ),
-    );
+      locations: inOrder(lang, split(values.LOCATIONS)),
+    });
   }
-  if (id === "locations") return esc(inOrder(lang, split(values.LOCATIONS)));
   if (id === "server") {
     if (values.NAME === undefined) return "";
     return tx(lang, "{name} with {image}; SSH keys: {keys}", {
@@ -511,7 +510,7 @@ function checklist(lang: Lang, view: View): string {
   });
   const config = view.settings.shown;
   const report = state.report?.title === "Preflight" ? state.report : undefined;
-  const tested = done[6] as boolean;
+  const tested = done[ITEMS.length] as boolean;
   const testLine = report
     ? tx(lang, report.passed ? "Passed at {time}." : "Failed at {time}: the report below says why.", {
         time: clock(report.at),
@@ -537,8 +536,8 @@ function checklist(lang: Lang, view: View): string {
     : state.phase === "bought"
       ? tx(lang, "A server was bought: see above.")
       : tx(lang, "Not started. Start watching at the top of this page once the test passed.");
-  items.push(row(tested ? "done" : "", tested ? "✓" : "7", "Test", testLine, testAct));
-  items.push(row(watching ? "done" : "", watching ? "✓" : "8", "Watching", watchLine, ""));
+  items.push(row(tested ? "done" : "", tested ? "✓" : String(ITEMS.length + 1), "Test", testLine, testAct));
+  items.push(row(watching ? "done" : "", watching ? "✓" : String(ITEMS.length + 2), "Watching", watchLine, ""));
   // Deleting is rare and cannot be undone: last in the list, behind a box to tick.
   const remove =
     view.settings.present && !live
@@ -1198,7 +1197,7 @@ function viewBar(lang: Lang, filter: Filter, currency: string, listed: number, l
 
 export function serversPage(lang: Lang, data: Servers, filter: Filter, search: string, notice?: Answer): string {
   const frame: Frame = { lang, title: "Servers", tab: "servers", here: "/servers" };
-  const head = `${home(lang)}<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "The servers you have, then every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")}</p>`;
+  const head = `${home(lang)}<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "The servers you have, then every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")} <a href="/setup/step/2">${tx(lang, "Order the catch list and set its limits")}</a></p>`;
   if (data.step === "token") {
     return page(
       frame,
@@ -1222,6 +1221,7 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
     const disabled = locked ? ` disabled title="${tx(lang, "Pause first")}"` : "";
     return (
       `<form method="post" action="/servers/${on ? "remove" : "add"}"><input type="hidden" name="type" value="${esc(row.type)}">` +
+      (on ? "" : `<input type="hidden" name="location" value="${esc(row.location)}">`) +
       `<input type="hidden" name="back" value="${back}">` +
       `<button class="btn small${on ? "" : " add"}"${disabled}>${tx(lang, on ? "Remove" : "Add to catch list")}</button></form>`
     );
@@ -1341,15 +1341,6 @@ function select(name: string, options: string[], chosen: string | undefined, emp
   return `<select name="${esc(name)}"><option value="">${esc(empty)}</option>${list}</select>`;
 }
 
-/** The order of preference among `places` rows: 1 is tried first, empty is not wanted. */
-function rank(lang: Lang, name: string, label: string, chosen: number, places: number): string {
-  let options = `<option value="">${tx(lang, "no")}</option>`;
-  for (let place = 1; place <= places; place += 1) {
-    options += `<option${place === chosen ? " selected" : ""}>${place}</option>`;
-  }
-  return `<select name="${esc(name)}" aria-label="${esc(label)}">${options}</select>`;
-}
-
 function tick(name: string, value: string, label: string, checked: boolean, type = "checkbox"): string {
   return (
     `<label class="tick"><input type="${type}" name="${esc(name)}" value="${esc(value)}"${checked ? " checked" : ""}>` +
@@ -1370,33 +1361,90 @@ function recommended(lang: Lang, why: Key): string {
   return `<span class="tag now">${tx(lang, "Recommended")}</span> <span class="small">${tx(lang, why)}</span>`;
 }
 
-/** The table of types with their order and limit. */
-function typeTable(lang: Lang, setup: FormSetup, advise: boolean): string {
+/** A button of an ordered list: it changes the list on the page, and Save keeps it. */
+function press(value: string, label: string, text: string, disabled = false): string {
+  return `<button class="btn small" name="press" value="${esc(value)}" aria-label="${esc(label)}"${disabled ? " disabled" : ""}>${text}</button>`;
+}
+
+/** Up, down and remove for one entry of an ordered list. */
+function moves(lang: Lang, list: string, name: string, index: number, length: number): string {
+  return (
+    `<span class="moves">${press(`${list}:up:${name}`, t(lang, "Move {name} up", { name }), "↑", index === 0)}` +
+    `${press(`${list}:down:${name}`, t(lang, "Move {name} down", { name }), "↓", index === length - 1)}` +
+    `${press(`${list}:remove:${name}`, t(lang, "Remove {name}", { name }), "✕")}</span>`
+  );
+}
+
+/** The wanted types with their limits, then the locations: two ordered lists with the same buttons. */
+function catchFields(lang: Lang, setup: FormSetup): string {
   const { project, values } = setup;
-  const wanted = split(values.TYPES).map((pair) => pair.split("=").map((part) => part.trim()));
-  const best = advise ? recommendedKind(setup) : undefined;
-  const rows = project.kinds
-    .map((kind) => {
-      const place = wanted.findIndex(([name]) => name === kind.name);
-      const cap = wanted[place]?.[1] ?? capFor(kind.price);
-      const stock = kind.inStock ? `<span class="in-stock">${tx(lang, "available")}</span>` : tx(lang, "sold out");
-      const mark =
-        kind.name === best
-          ? ` <span class="tag now">${tx(lang, kind.inStock ? "Recommended: cheapest available now" : "Recommended: cheapest")}</span>`
-          : "";
+  const wanted = split(values.TYPES).map((pair) => pair.split("=").map((part) => part.trim()) as [string, string?]);
+  const best = recommendedKind(setup);
+  const kind = (name: string): Kind | undefined => project.kinds.find((entry) => entry.name === name);
+  const typeRows = wanted
+    .map(([name, cap = ""], index) => {
+      const found = kind(name);
+      const about = found
+        ? `${esc(found.size)} · ${tx(lang, "now {price}", { price: money(found.price) })}${found.inStock ? "" : ` · ${tx(lang, "sold out")}`}`
+        : tx(lang, "not offered now");
       return (
-        `<tr><td>${rank(lang, `type:${kind.name}`, t(lang, "order of {name}", { name: kind.name }), place + 1, project.kinds.length)}</td>` +
-        `<th scope="row" class="mono">${esc(kind.name)}${mark}</th><td class="small">${esc(kind.size)}</td><td class="num">${money(kind.price)}</td>` +
-        `<td><input type="text" name="cap:${esc(kind.name)}" value="${esc(cap)}" inputmode="decimal" ` +
-        `aria-label="${tx(lang, "price limit for {name}", { name: kind.name })}"></td><td>${stock}</td>` +
-        `<td class="mono small">${esc(kind.locations.join(", "))}</td></tr>`
+        `<li><span class="rank">${index + 1}</span><span class="what"><span class="mono"><b>${esc(name)}</b></span> <span class="small">${about}</span></span>` +
+        `<input type="hidden" name="type:${esc(name)}" value="${index + 1}">` +
+        `<label class="limit"><span class="small">${tx(lang, "limit")}</span><input type="text" name="cap:${esc(name)}" value="${esc(cap)}" inputmode="decimal" ` +
+        `aria-label="${tx(lang, "price limit for {name}", { name })}"></label>${moves(lang, "type", name, index, wanted.length)}</li>`
       );
     })
     .join("");
+  // Available ones first, cheapest first within each: the list of kinds is sorted by price already.
+  const offered = project.kinds
+    .filter((entry) => !wanted.some(([name]) => name === entry.name))
+    .sort((left, right) => Number(right.inStock) - Number(left.inStock))
+    .map((entry) => {
+      const mark =
+        entry.name === best
+          ? ` <span class="tag now">${tx(lang, entry.inStock ? "Recommended: cheapest available now" : "Recommended: cheapest")}</span>`
+          : "";
+      const stock = entry.inStock ? "" : ` · ${tx(lang, "sold out")}`;
+      return `<button class="btn small add" name="press" value="type:add:${esc(entry.name)}">+ ${esc(entry.name)} <span class="small">${esc(entry.size)} · ${money(entry.price)}${stock}</span>${mark}</button>`;
+    })
+    .join(" ");
+  const order = split(values.LOCATIONS).filter((name) => project.locations.includes(name));
+  const near = zonesFor(setup.zone);
+  const place = (name: string): Place =>
+    project.places.find((entry) => entry.name === name) ?? { name, city: "", country: "", zone: "" };
+  const placeRows = order
+    .map((name, index) => {
+      const entry = place(name);
+      return (
+        `<li><span class="rank">${index + 1}</span><span class="what"><span class="mono"><b>${esc(name)}</b></span> <span class="small">${esc([entry.city, entry.country].filter(Boolean).join(", "))}</span></span>` +
+        `<input type="hidden" name="location:${esc(name)}" value="${index + 1}">${moves(lang, "location", name, index, order.length)}</li>`
+      );
+    })
+    .join("");
+  const others = project.locations
+    .filter((name) => !order.includes(name))
+    .map((name) => {
+      const entry = place(name);
+      const mark = near.includes(entry.zone) ? ` <span class="tag now">${tx(lang, "near you")}</span>` : "";
+      return `<button class="btn small add" name="press" value="location:add:${esc(name)}">+ ${esc(name)} <span class="small">${esc(entry.city)}</span>${mark}</button>`;
+    })
+    .join(" ");
   return (
-    `<div class="scroll"><table class="pick"><thead><tr><th>${tx(lang, "Order")}</th><th>${tx(lang, "Type")}</th>` +
-    `<th>${tx(lang, "Size")}</th><th>${tx(lang, "Price now")}</th><th>${tx(lang, "Your limit")}</th><th>${tx(lang, "Now")}</th>` +
-    `<th>${tx(lang, "Offered in")}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    `<h2 class="log-title">${tx(lang, "Server types")}</h2>` +
+    (typeRows
+      ? `<ol class="fav">${typeRows}</ol>`
+      : `<p class="hint">${tx(lang, "No type yet: add at least one.")}</p>`) +
+    (offered
+      ? `<details class="adds"${typeRows ? "" : " open"}><summary>${tx(lang, "Add a type")}</summary><div class="row">${offered}</div></details>`
+      : "") +
+    `<h2 class="log-title">${tx(lang, "Locations")}</h2>` +
+    (placeRows
+      ? `<ol class="fav">${placeRows}</ol>`
+      : `<p class="hint">${tx(lang, "No location yet: add at least one.")}</p>`) +
+    (others ? `<h3 class="log-title">${tx(lang, "Add a location")}</h3><div class="row">${others}</div>` : "") +
+    (near.length
+      ? `<p class="small">${recommended(lang, "the locations near you, as your browser's time zone suggests")}</p>`
+      : "")
   );
 }
 
@@ -1553,47 +1601,6 @@ function moreFields(lang: Lang, setup: FormSetup, advise: boolean): string {
   );
 }
 
-/** All settings on one page, chosen from what the project has. */
-export function formPage(lang: Lang, setup: FormSetup, notice?: Answer): string {
-  const { project, values, errors } = setup;
-  const places = split(values.LOCATIONS);
-  const currency = values.CURRENCY ?? "";
-  const locationRows = project.locations
-    .map(
-      (name) =>
-        `<tr><td>${rank(lang, `location:${name}`, t(lang, "order of {name}", { name }), places.indexOf(name) + 1, project.locations.length)}</td>` +
-        `<th scope="row" class="mono">${esc(name)}</th></tr>`,
-    )
-    .join("");
-  const filled = values.NAME !== undefined;
-
-  return settingsPage(
-    lang,
-    "/setup",
-    banner(lang, notice) +
-      `<p class="sub">${tx(lang, "All settings on one page.")} <a href="/setup/steps">${tx(lang, "Step by step instead")}</a></p>` +
-      (errors.length
-        ? `<section class="card"><h2>${tx(lang, "Still missing")}</h2>${errorList(errors)}</section>`
-        : "") +
-      // Enter in a field presses the first button of a form: that is this one, not "Find my chat".
-      `<form method="post" action="/setup"><button class="enter" tabindex="-1" aria-hidden="true">${tx(lang, "Save")}</button>` +
-      `<section class="card"><h2>${tx(lang, "What to buy")}</h2>` +
-      (filled ? `<p class="saved">${tx(lang, "Filled in from your last choices.")}</p>` : "") +
-      typeTable(lang, setup, false) +
-      `<p class="hint">${tx(lang, "Give every type you want a place: 1 is tried first. A type is never bought above its limit, net per month in {currency}.", { currency })} ` +
-      `<a href="/servers">${tx(lang, "Compare all servers and prices")}</a></p></section>` +
-      `<section class="card"><h2>${tx(lang, "Where")}</h2><table class="pick"><tbody>${locationRows}</tbody></table>` +
-      `<p class="hint">${tx(lang, "1 is tried first. Every wanted type is tried in every wanted location.")}</p></section>` +
-      `<section class="card"><h2>${tx(lang, "The new server")}</h2>${serverFields(lang, setup, false)}</section>` +
-      `<section class="card"><h2>${tx(lang, "How you are told")}</h2>${notifyFields(lang, setup, false)}</section>` +
-      `<details class="card"><summary>${tx(lang, "More options")}</summary><div style="margin-top:16px">${moreFields(lang, setup, false)}</div></details>` +
-      `<section class="card"><div class="row"><button class="btn main">${tx(lang, "Save")}</button>` +
-      `<span class="hint">${tx(lang, "Nothing is bought by saving.")} <a href="/setup/token">${tx(lang, "Change the Hetzner token")}</a></span></div></section></form>` +
-      `<section class="card"><div class="row">${action(lang, "/setup/delete", "Delete settings", "danger")}` +
-      `<span class="hint">${tx(lang, "Deletes every saved setting, the Hetzner token included.")}</span></div></section>`,
-  );
-}
-
 // ---------------------------------------------------------------------------------------------
 // The editors: one page per item of the checklist, each with Save and Cancel
 
@@ -1622,9 +1629,9 @@ function stepForm(action: string, lang: Lang, body: string): string {
   );
 }
 
-/** The editors that read what the Hetzner project offers: what to catch, where, the new server, checks and reports. */
-export function stepPage(lang: Lang, step: 2 | 3 | 4 | 6, setup: FormSetup, notice?: Answer): string {
-  const { values, project } = setup;
+/** The editors that read what the Hetzner project offers: what to catch, the new server, checks and reports. */
+export function stepPage(lang: Lang, step: 2 | 4 | 6, setup: FormSetup, notice?: Answer, draft = false): string {
+  const { values } = setup;
   const currency = values.CURRENCY ?? "";
   let body = "";
   if (step === 2) {
@@ -1632,53 +1639,12 @@ export function stepPage(lang: Lang, step: 2 | 3 | 4 | 6, setup: FormSetup, noti
       intro(
         lang,
         "types",
-        "Choose the server types you want, in the order you want them: 1 is tried first. The limit is the most you pay per month, net in {currency}; it starts at today's price.",
+        "Which server types you want, and where: the first of each list is tried first. The limit is the most you pay per month, net in {currency}; it starts at today's price.",
         { currency },
       ) +
-      typeTable(lang, setup, true) +
-      `<p class="hint"><a href="/servers">${tx(lang, "Compare all servers, with filters")}</a> · ${link(LINKS.types, tx(lang, "What the types mean, at Hetzner"))}</p>`;
-  } else if (step === 3) {
-    const order = split(values.LOCATIONS).filter((name) => project.locations.includes(name));
-    const near = zonesFor(setup.zone);
-    const place = (name: string): Place =>
-      project.places.find((entry) => entry.name === name) ?? { name, city: "", country: "", zone: "" };
-    const where = (entry: Place): string =>
-      `<span class="mono"><b>${esc(entry.name)}</b></span> <span class="small">${esc([entry.city, entry.country].filter(Boolean).join(", "))}</span>`;
-    const press = (value: string, label: string, text: string, disabled = false): string =>
-      `<button class="btn small" name="press" value="${esc(value)}" aria-label="${esc(label)}"${disabled ? " disabled" : ""}>${text}</button>`;
-    const chosen = order
-      .map((name, index) => {
-        const entry = place(name);
-        return (
-          `<li><span class="rank">${index + 1}</span>${where(entry)}<input type="hidden" name="location:${esc(name)}" value="${index + 1}">` +
-          `<span class="moves">${press(`up:${name}`, t(lang, "Move {name} up", { name }), "↑", index === 0)}` +
-          `${press(`down:${name}`, t(lang, "Move {name} down", { name }), "↓", index === order.length - 1)}` +
-          `${press(`remove:${name}`, t(lang, "Remove {name}", { name }), "✕")}</span></li>`
-        );
-      })
-      .join("");
-    const others = project.locations
-      .filter((name) => !order.includes(name))
-      .map((name) => {
-        const entry = place(name);
-        const mark = near.includes(entry.zone) ? ` <span class="tag now">${tx(lang, "near you")}</span>` : "";
-        return `<button class="btn small add" name="press" value="add:${esc(name)}">+ ${esc(name)} <span class="small">${esc(entry.city)}</span>${mark}</button>`;
-      })
-      .join(" ");
-    body =
-      intro(
-        lang,
-        "locations",
-        "The catcher buys in the first location of this list that has a wanted type in stock. More locations give more chances; put the ones you like best on top.",
-      ) +
-      (chosen
-        ? `<ol class="fav">${chosen}</ol>`
-        : `<p class="hint">${tx(lang, "No location yet: add at least one.")}</p>`) +
-      (others ? `<h3 class="log-title">${tx(lang, "Add")}</h3><div class="row">${others}</div>` : "") +
-      (near.length
-        ? `<p class="small">${recommended(lang, "the locations near you, as your browser's time zone suggests")}</p>`
-        : "") +
-      `<p class="small">${link(LINKS.locations, tx(lang, "Where Hetzner's locations are"))}</p>`;
+      (draft ? `<p class="saved">${tx(lang, "Not saved yet: Save keeps these changes, Cancel drops them.")}</p>` : "") +
+      catchFields(lang, setup) +
+      `<p class="hint"><a href="/servers">${tx(lang, "Compare all servers, with filters")}</a> · ${link(LINKS.types, tx(lang, "What the types mean, at Hetzner"))} · ${link(LINKS.locations, tx(lang, "Where Hetzner's locations are"))}</p>`;
   } else if (step === 4) {
     body =
       intro(lang, "server", "What the bought server is called, which system it starts with and who may log in.") +

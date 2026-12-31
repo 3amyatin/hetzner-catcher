@@ -74,17 +74,36 @@ const page = async (path: string, posted?: Record<string, string> | [string, str
   return response.status === 303 && next ? page(next) : response.text();
 };
 
+/** The editors that read the project, as one text: what to catch, the new server, notifications, checks. */
+const EDITORS = ["/setup/step/2", "/setup/step/4", "/setup/notify", "/setup/step/6"];
+const editors = async (cf?: Record<string, string>): Promise<string> => {
+  let all = "";
+  for (const path of EDITORS) all += await (await call(path, { cookie, cf })).text();
+  return all;
+};
+
+/**
+ * A whole form saved through the editors, each taking its own part, without following where they
+ * lead. The notifications go last: before them nothing is in force, so nobody is told of the others.
+ */
+const saveAll = async (posted: [string, string][]): Promise<void> => {
+  for (const path of ["/setup/step/2", "/setup/step/4", "/setup/step/6", "/setup/notify"]) {
+    await call(path, { cookie, form: [...posted, ["go", "next"]] });
+  }
+};
+const TESTED = "hetzner-catcher: test message. Notifications arrive here from now on.";
+
 const hetzner = (): string[] => fake.requests.map(([method, path]) => `${method} ${path}`);
 const ROUTES: [string, Record<string, string> | undefined][] = [
-  ["/setup", undefined],
+  ["/setup/step/6", undefined],
   ["/setup/token", undefined],
-  ["/setup", { name: "other" }],
+  ["/setup/step/6", { interval: "30", go: "next" }],
   ["/setup/token", { token: "another-token" }],
   ["/setup/delete", {}],
   ["/setup/steps", undefined],
   ["/setup/step/2", undefined],
   ["/setup/step/4", { name: "other", go: "next" }],
-  ["/setup/step/3", { press: "add:hel1" }],
+  ["/setup/step/2", { press: "location:add:hel1" }],
 ];
 
 /** Open while the catcher watches: they read nothing from the Hetzner project. */
@@ -150,28 +169,27 @@ suite("the setup, from nothing to a passing preflight", () => {
     expect(await storage()).toMatchObject({
       settings: { HETZNER_CATCHER_HCLOUD_TOKEN: "hetzner-secret", HETZNER_CATCHER_CURRENCY: "EUR" },
     });
-    shown = await page("/setup");
-    expect(shown).toContain("All settings on one page.");
+    shown = await editors();
     for (const offered of [
-      'name="type:cx43"',
-      'name="cap:cx43" value="15.99"',
-      'name="cap:cax31" value="20.99"',
-      'name="location:hel1"',
-      "<option>ubuntu-24.04</option>",
+      'value="type:add:cx43"',
+      'value="type:add:cax31"',
+      'value="location:add:hel1"',
+      "ubuntu-24.04</option>",
       'name="key" value="deploy-key"',
       "<option>marker</option>",
       'value="https://ntfy.sh/hetzner-catcher-',
-      "net per month in EUR",
+      "net in EUR",
       "sold out",
     ]) {
       expect(shown).toContain(offered);
     }
-    // Nothing was saved in the second step yet, so there is nothing to complain about.
-    expect(shown).not.toContain("Still missing");
+    // Nothing was saved in the editors yet, so there is nothing to complain about.
+    expect(shown).not.toContain('class="notice no"');
 
     fake.requests = [];
-    shown = await page("/setup", FORM);
-    expect(shown).toContain("Settings saved.");
+    await saveAll(FORM);
+    shown = await page("/?saved=notify");
+    expect(shown).toContain("The notifications are saved.");
     // A first search is tested before it can start.
     expect(shown).toContain('action="/preflight"');
     expect(shown).toContain("cx43 up to 16.00, cax31 up to 21.00");
@@ -179,26 +197,26 @@ suite("the setup, from nothing to a passing preflight", () => {
     const { settings } = await storage();
     expect(settings).toEqual(SETTINGS);
     expect(loadConfig(settings ?? {})).toEqual({ config: CONFIG });
-    // Until here the catcher only read, and told nobody anything.
-    expect(fake.messages).toEqual([]);
+    // Until here the catcher only read, and sent nothing but the test of the new channel.
+    expect(fake.messages).toEqual([TESTED]);
 
     expect(await page("/preflight", {})).toContain("Test passed.");
-    expect(fake.messages).toEqual(["Hetzner catcher preflight: notifications work."]);
+    expect(fake.messages).toEqual([TESTED, "Hetzner catcher preflight: notifications work."]);
     expect(fake.orders()).toEqual([]);
   });
 
   it("proposes the time zone of the browser until one is stored", async () => {
-    await seed({ HETZNER_CATCHER_NAME: undefined });
-    const proposed = await (await call("/setup", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
+    await seed({ HETZNER_CATCHER_INTERVAL: undefined });
+    const proposed = await (await call("/setup/step/6", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
     expect(proposed).toContain("<option selected>Europe/Berlin</option>");
     expect(proposed).toContain('name="report_time" value=""');
-    expect(await page("/setup")).not.toContain("<option selected>Europe/Berlin</option>");
+    expect(await page("/setup/step/6")).not.toContain("<option selected>Europe/Berlin</option>");
     // After a save without a zone, UTC stays chosen whatever the browser's place.
-    await seed({ HETZNER_CATCHER_NAME: "target" });
-    const saved = await (await call("/setup", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
+    await seed({ HETZNER_CATCHER_INTERVAL: "15" });
+    const saved = await (await call("/setup/step/6", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
     expect(saved).not.toContain("<option selected>Europe/Berlin</option>");
     await seed({ HETZNER_CATCHER_TIME_ZONE: "Asia/Tokyo", HETZNER_CATCHER_REPORT_TIME: "07:30" });
-    const stored = await (await call("/setup", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
+    const stored = await (await call("/setup/step/6", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
     expect(stored).toContain("<option selected>Asia/Tokyo</option>");
     expect(stored).toContain('name="report_time" value="07:30"');
   });
@@ -210,15 +228,15 @@ suite("the setup, from nothing to a passing preflight", () => {
       HETZNER_CATCHER_PUSHOVER_USER: "quietuserquietuserquietuser123",
     });
     fake.types.set("cx23", serverType("cx23", "x86", "4.4900", LOCATIONS));
-    const shown = await page("/setup");
-    expect(hetzner()).toHaveLength(5);
+    const shown = await editors();
+    expect(hetzner()).toHaveLength(15);
     for (const kept of [
       'name="name" value="target"',
-      '<select name="type:cx43" aria-label="order of cx43"><option value="">no</option><option selected>1</option>',
-      '<select name="type:cax31" aria-label="order of cax31"><option value="">no</option><option>1</option><option selected>2',
-      '<select name="type:cx23" aria-label="order of cx23"><option value="">no</option><option>1</option>',
+      '<input type="hidden" name="type:cx43" value="1">',
+      '<input type="hidden" name="type:cax31" value="2">',
       'name="cap:cx43" value="16.00"',
-      'name="cap:cx23" value="4.49"',
+      'value="type:add:cx23">+ cx23 <span class="small">8 vCPU, 16 GB RAM, 160 GB disk, x86 · 4.49</span>',
+      '<input type="hidden" name="location:hel1" value="3">',
       "<option selected>ubuntu-24.04</option>",
       "<option selected>marker</option>",
       'name="key" value="deploy-key" checked',
@@ -251,7 +269,7 @@ suite("the setup, from nothing to a passing preflight", () => {
   it("offers a stored choice that the project no longer has, so that saving does not drop it", async () => {
     await seed({ HETZNER_CATCHER_IMAGE: "rocky-10", HETZNER_CATCHER_PROJECT_MARKER: "gone" });
     fake.sshKeys = [];
-    const shown = await page("/setup");
+    const shown = await page("/setup/step/4");
     expect(shown).toContain("<option selected>rocky-10</option>");
     expect(shown).toContain("<option selected>gone</option>");
     expect(shown).toContain("This project has no SSH key yet.");
@@ -259,12 +277,12 @@ suite("the setup, from nothing to a passing preflight", () => {
 
   it("stores a form that is not usable yet and lists what is wrong, in the words of the catcher", async () => {
     await page("/setup/token", { token: "hetzner-secret" });
-    const shown = await page("/setup", form({ name: "Not A Name", "cap:cx43": "" }));
-    expect(shown).toContain("Saved, but the settings are not usable yet.");
-    expect(shown).toContain("Still missing");
-    expect(shown).toContain("HETZNER_CATCHER_NAME is not a lowercase hostname");
-    expect(shown).toContain("HETZNER_CATCHER_TYPES needs pairs");
+    let shown = await page("/setup/step/4", form({ name: "Not A Name", go: "next" }));
+    expect(shown).toContain("Saved, but this is not complete yet: The name must be a lowercase hostname, like web-2.");
+    expect(shown).not.toContain("HETZNER_CATCHER_");
     expect(shown).toContain('name="name" value="Not A Name"');
+    shown = await page("/setup/step/2", form({ "cap:cx43": "", go: "next" }));
+    expect(shown).toContain("Every type needs a limit: a price like 4.99.");
     expect((await storage()).settings).toMatchObject({ HETZNER_CATCHER_NAME: "Not A Name" });
 
     const status = await page("/");
@@ -273,8 +291,8 @@ suite("the setup, from nothing to a passing preflight", () => {
     expect(status).not.toContain('action="/arm"');
   });
 
-  it("refuses the second form before the first", async () => {
-    const shown = await page("/setup", FORM);
+  it("refuses the editors before the token", async () => {
+    const shown = await page("/setup/step/4", form({ go: "next" }));
     expect(shown).toContain("Enter the Hetzner API token first.");
     expect(shown).toContain('<h1 class="step-title">Hetzner token</h1>');
     expect((await storage()).settings).toBeUndefined();
@@ -286,6 +304,16 @@ suite("the setup, from nothing to a passing preflight", () => {
     expect((await call("/setup/other", { cookie, form: {} })).status).toBe(404);
     expect((await call("/setup/delete", { cookie })).status).toBe(404);
     expect((await call("/setupx", { cookie })).status).toBe(404);
+    // All settings had a page of their own, and the locations an editor of their own: both lead on.
+    for (const [path, to] of [
+      ["/setup", "/"],
+      ["/setup/step/3", "/setup/step/2"],
+    ]) {
+      const response = await call(path as string, { cookie });
+      expect([response.status, response.headers.get("Location")]).toEqual([303, to]);
+    }
+    expect((await call("/setup", { cookie, form: FORM })).headers.get("Location")).toBe("/");
+    expect((await call("/setup/step/3", { cookie, form: {} })).status).toBe(404);
   });
 });
 
@@ -332,7 +360,7 @@ suite("the token", () => {
     fake.currency = "USD";
     const shown = await page("/setup/token", { token: "second-token" });
     expect(shown).toContain("Your account is billed in USD. The highest prices were in EUR and were removed");
-    expect(await page("/setup")).toContain("TYPES is missing");
+    expect(await page("/")).toContain("TYPES is missing");
     const { HETZNER_CATCHER_TYPES: _prices, ...rest } = SETTINGS;
     expect((await storage()).settings).toEqual({
       ...rest,
@@ -345,7 +373,7 @@ suite("the token", () => {
   it("is asked for again when Hetzner refuses the stored one", async () => {
     await seed();
     fake.failures = { "GET /server_types": [401, "unauthorized"] };
-    const shown = await page("/setup");
+    const shown = await page("/setup/step/2");
     expect(shown).toContain("Hetzner refuses the stored token: 401 unauthorized. Enter a new one.");
     expect(shown).toContain('<h1 class="step-title">Hetzner token</h1>');
     expect((await storage()).settings).toEqual(SETTINGS);
@@ -361,7 +389,7 @@ suite("the token", () => {
     ];
     for (const [failure, text] of failures) {
       fake.failures = { "GET /ssh_keys": failure };
-      const response = await call("/setup", { cookie });
+      const response = await call("/setup/step/4", { cookie });
       expect(response.status).toBe(502);
       const shown = await response.text();
       expect(shown).toContain(`The project could not be read from Hetzner: ${text}. Nothing was changed.`);
@@ -374,27 +402,25 @@ suite("secrets", () => {
   it("are in the stored settings and nowhere else", async () => {
     const logged = vi.spyOn(console, "log");
     const pages: string[] = [await page("/setup/token", { token: "MARKED-hetzner" })];
-    pages.push(
-      await page(
-        "/setup",
-        form({
-          telegram_bot_token: "MARKED-bot",
-          ntfy_url: "https://ntfy.example/MARKED-topic",
-          ntfy_token: "MARKED-ntfy",
-          pushover_token: "MARKED-pushover",
-          pushover_user: "MARKED-pushuser",
-          email_api_token: "MARKED-email",
-          user_data: "#cloud-config\n# MARKED-userdata\n",
-        }),
-      ),
+    await saveAll(
+      form({
+        telegram_bot_token: "MARKED-bot",
+        ntfy_url: "https://ntfy.example/MARKED-topic",
+        ntfy_token: "MARKED-ntfy",
+        pushover_token: "MARKED-pushover",
+        pushover_user: "MARKED-pushuser",
+        email_api_token: "MARKED-email",
+        user_data: "#cloud-config\n# MARKED-userdata\n",
+      }),
     );
-    for (const path of ["/", "/setup", "/setup/token", "/status.json"]) pages.push(await page(path));
+    pages.push(await editors());
+    for (const path of ["/", "/setup/token", "/status.json"]) pages.push(await page(path));
     pages.push(await page("/preflight", {}));
     pages.push(await page("/arm", { confirm: "yes" }));
     fake.types.set("cx43", serverType("cx43", "x86", "15.99", ["nbg1"]));
     fake.actionStatus = "running";
     expect(await runDurableObjectAlarm(catcher())).toBe(true);
-    pages.push(await page("/"), await page("/setup"), await page("/status.json"));
+    pages.push(await page("/"), await editors(), await page("/status.json"));
 
     const stored = await storage();
     expect(stored.state?.phase).toBe("bought");
@@ -423,17 +449,17 @@ suite("secrets", () => {
 
   it("stay as stored when their fields are left empty, and go when asked", async () => {
     await seed({ HETZNER_CATCHER_NTFY_TOKEN: "tk_x" });
-    await page("/setup", form({ telegram_bot_token: "", user_data: "" }));
+    await saveAll(form({ telegram_bot_token: "", user_data: "" }));
     expect((await storage()).settings).toEqual({ ...SETTINGS, HETZNER_CATCHER_NTFY_TOKEN: "tk_x" });
-    await page("/setup", form({ telegram_bot_token: "", user_data: "", "remove:ntfy_token": "yes" }));
+    await saveAll(form({ telegram_bot_token: "", user_data: "", "remove:ntfy_token": "yes" }));
     expect((await storage()).settings).toEqual(SETTINGS);
-    await page("/setup", form({ telegram_bot_token: "", "remove:user_data": "yes" }));
+    await saveAll(form({ telegram_bot_token: "", "remove:user_data": "yes" }));
     expect((await storage()).settings).not.toHaveProperty("HETZNER_CATCHER_USER_DATA");
   });
 
   it("store user data with LF line ends", async () => {
     await seed();
-    await page("/setup", form({ user_data: "#cloud-config\r\npackages:\r\n  - htop\r\n" }));
+    await page("/setup/step/6", form({ user_data: "#cloud-config\r\npackages:\r\n  - htop\r\n" }));
     expect((await storage()).settings?.HETZNER_CATCHER_USER_DATA).toBe("#cloud-config\npackages:\n  - htop\n");
   });
 });
@@ -450,7 +476,7 @@ suite("while the catcher runs", () => {
     expect(await catcher().setup()).toEqual({ step: "locked" });
     for (const answer of [
       await catcher().setupToken("another-token"),
-      await catcher().saveSetup({ name: ["other"] }),
+      await catcher().saveStep(4, { name: ["other"] }),
       await catcher().deleteSettings(),
     ]) {
       expect(answer).toMatchObject({ ok: false, message: expect.stringContaining("Pause first") });
@@ -474,13 +500,7 @@ suite("while the catcher runs", () => {
 
   it("stores nothing when it was armed while Hetzner or Telegram was asked", async () => {
     const { settings } = await storage();
-    for (const [asked, save] of [
-      ["/pricing", () => catcher().setupToken("another-token")],
-      [
-        "/getUpdates",
-        () => catcher().saveSetup({ name: ["other"], telegram_bot_token: ["other-bot"], find: ["chat"] }),
-      ],
-    ] as const) {
+    for (const [asked, save] of [["/pricing", () => catcher().setupToken("another-token")]] as const) {
       fake.updates = [{ message: { chat: { id: 4711 } } }];
       runtime.fetch = async (url, init) => {
         if (url.endsWith(asked)) expect(await catcher().arm()).toMatchObject({ ok: true });
@@ -512,7 +532,7 @@ suite("while the catcher runs", () => {
     const status = await page("/");
     expect(status).toContain("The Hetzner token was deleted; your other settings are kept for the next search.");
     expect(status).toContain('<a class="btn small main" href="/setup/token">Edit</a>');
-    expect((await call("/setup", { cookie })).status).toBe(200);
+    expect((await call("/setup/step/4", { cookie })).status).toBe(200);
   });
 });
 
@@ -580,7 +600,7 @@ suite("deleting and changing", () => {
     await seed();
     await catcher().preflight();
     expect((await catcher().view()).state.report).toMatchObject({ passed: true });
-    await page("/setup", form({ telegram_bot_token: "", user_data: "", interval: "30" }));
+    await page("/setup/step/6", form({ user_data: "", interval: "30" }));
     const view = await catcher().view();
     expect(view.state.report).toBeUndefined();
     expect(view.events[0]?.line).toBe("settings saved");
@@ -590,21 +610,24 @@ suite("deleting and changing", () => {
   it("tells the channel that was in force, once", async () => {
     await seed();
     fake.messages = [];
-    let shown = await page("/setup", form({ telegram_bot_token: "", user_data: "", notify: "none" }));
-    expect(shown).toContain("Settings saved. The telegram channel that was in force was told.");
+    let shown = await page("/setup/step/4", form({ name: "other", go: "next" }));
+    expect(shown).toContain("Saved. The telegram channel that was in force was told.");
     expect(fake.messages).toEqual(["hetzner-catcher: the settings were changed on the status page."]);
 
-    // Nothing was in force any more, so nobody is told.
-    shown = await page("/setup", form({ telegram_bot_token: "", user_data: "" }));
-    expect(shown).toContain("Settings saved.</div>");
-    expect(fake.messages).toHaveLength(1);
+    // Nothing is in force any more, so nobody is told.
+    await page("/setup/notify", { notify: "none", telegram_chat_id: "42", go: "next" });
+    const told = fake.messages.length;
+    shown = await page("/setup/step/4", form({ name: "target", go: "next" }));
+    expect(shown).toContain("The new server is saved.");
+    expect(fake.messages).toHaveLength(told);
 
     // Saved again as they are: nothing changed, so nobody is told.
-    shown = await page("/setup", form({ telegram_bot_token: "", user_data: "" }));
-    expect(shown).toContain("Settings saved.</div>");
-    expect(fake.messages).toHaveLength(1);
+    shown = await page("/setup/step/4", form({ go: "next" }));
+    expect(shown).toContain("The new server is saved.");
+    expect(fake.messages).toHaveLength(told);
     expect((await catcher().view()).events[0]?.line).toBe("settings saved, unchanged");
 
+    await seed(SETTINGS);
     fake.notifyStatus = 500;
     const before = fake.seen.length;
     shown = await page("/setup/token", { token: "second-token" });
@@ -615,42 +638,34 @@ suite("deleting and changing", () => {
 });
 
 suite("the chat of the bot", () => {
-  it("is found and filled in, and the form stays open", async () => {
-    await page("/setup/token", { token: "hetzner-secret" });
+  it("is not asked for when no bot token is known", async () => {
+    await seed();
     fake.updates = [{ message: { chat: { id: 4711 } } }];
-    const shown = await page("/setup", form({ telegram_chat_id: "", find: "chat" }));
-    expect(shown).toContain("Saved. Found your chat: 4711.");
-    expect(shown).toContain("All settings on one page.");
-    expect(shown).toContain('name="telegram_chat_id" value="4711"');
-    expect((await storage()).settings).toMatchObject({ HETZNER_CATCHER_TELEGRAM_CHAT_ID: "4711" });
-    expect(fake.messages).toEqual([]);
-  });
-
-  it("is asked for when the bot has no message, or no bot token is known", async () => {
-    await page("/setup/token", { token: "hetzner-secret" });
-    let shown = await page("/setup", form({ telegram_chat_id: "", find: "chat" }));
-    expect(shown).toContain("No message to your bot was found");
-    expect(shown).toContain("All settings on one page.");
     const before = fake.seen.length;
-    shown = await page("/setup", form({ telegram_bot_token: "", "remove:telegram_bot_token": "yes", find: "chat" }));
-    expect(shown).toContain("No message to your bot was found");
-    // Only the five listings of the form: without a bot token Telegram is not asked.
-    expect(fake.seen).toHaveLength(before + 5);
+    const shown = await page("/setup/notify", {
+      notify: "telegram",
+      telegram_bot_token: "",
+      "remove:telegram_bot_token": "yes",
+      telegram_chat_id: "",
+      find: "chat",
+    });
+    expect(shown).toContain('<h1 class="step-title">Notifications</h1>');
+    expect(shown).not.toContain('value="4711"');
+    expect(fake.seen).toHaveLength(before);
   });
 });
 
 suite("every page of the setup", () => {
   it("has no script and the same protective headers", async () => {
     await seed();
-    const responses = [
-      await call("/setup", { cookie }),
-      await call("/setup/token", { cookie }),
-      await call("/setup", { cookie, form: FORM }),
-      await call("/setup/delete", { cookie, form: { confirm: "yes" } }),
-      await call("/setup", { cookie }),
-    ];
+    const responses = [await call("/setup/token", { cookie })];
+    for (const path of EDITORS) responses.push(await call(path, { cookie }));
+    responses.push(await call("/setup/step/2", { cookie, form: { press: "location:add:hel1" } }));
+    responses.push(await call("/setup/step/6", { cookie, form: [...FORM, ["go", "next"]] }));
+    responses.push(await call("/setup/delete", { cookie, form: { confirm: "yes" } }));
+    await seed(SETTINGS);
     await catcher().rehearse();
-    responses.push(await call("/setup", { cookie }));
+    responses.push(await call("/setup/step/4", { cookie }));
     for (const response of responses) {
       expect(response.headers.get("Content-Security-Policy")).toBe(
         `default-src 'none'; script-src '${SLIDER_HASH}'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
@@ -663,17 +678,17 @@ suite("every page of the setup", () => {
     }
   });
 
-  it("saves on Enter, offers a place for every row, and takes a field of any name", async () => {
+  it("saves on Enter, keeps the find button second, and takes a field of any name", async () => {
     await seed();
-    const shown = await page("/setup");
-    const form = shown.slice(shown.indexOf('<form method="post" action="/setup">'));
-    const buttons = [...form.matchAll(/<button[^>]*>/g)].map(([tag]) => tag);
-    expect(buttons[0]).toBe('<button class="enter" tabindex="-1" aria-hidden="true">');
-    expect(buttons.indexOf('<button class="btn small" name="find" value="chat">')).toBeGreaterThan(0);
-    expect(shown).toContain("<option>3</option></select>");
-    expect(shown).not.toContain("<option>4</option>");
-    const response = await call("/setup", { cookie, form: [...FORM, ["__proto__", "x"]] });
-    expect(response.status).toBe(200);
+    for (const path of EDITORS) {
+      const shown = await page(path);
+      const form = shown.slice(shown.indexOf(`<form method="post" action="${path}"`));
+      const buttons = [...form.matchAll(/<button[^>]*>/g)].map(([tag]) => tag);
+      expect(buttons[0]).toBe('<button class="enter" tabindex="-1" aria-hidden="true" name="go" value="next">');
+    }
+    expect(await page("/setup/notify")).toContain('<button class="btn small" name="find" value="chat">');
+    const response = await call("/setup/step/4", { cookie, form: [...FORM, ["__proto__", "x"], ["go", "next"]] });
+    expect(response.status).toBe(303);
     expect((await storage()).settings).toEqual(SETTINGS);
   });
 
@@ -681,7 +696,7 @@ suite("every page of the setup", () => {
     await seed({ HETZNER_CATCHER_NAME: '"><b>x', HETZNER_CATCHER_TELEGRAM_CHAT_ID: "<i>" });
     fake.sshKeys = ['key"><img src=x>'];
     fake.addServer("<u>server</u>");
-    const shown = await page("/setup");
+    const shown = await editors();
     for (const raw of ["<b>x", "<i>", "<img", "<u>"]) expect(shown).not.toContain(raw);
     expect(shown).toContain("&#60;u&#62;server&#60;/u&#62;");
   });
@@ -710,21 +725,42 @@ suite("the server list and the catch list", () => {
     expect(shown).toBe("");
   });
 
-  it("adds a type with today's price as its limit, removes it again, and keeps the filters", async () => {
-    await seed();
-    fake.types.set("cx23", serverType("cx23", "x86", "4.491", ["nbg1"]));
+  it("adds a type with today's price as its limit and its location, removes it again, and keeps the filters", async () => {
+    await seed({ HETZNER_CATCHER_LOCATIONS: "fsn1" });
+    fake.types.set("cx23", serverType("cx23", "x86", "4.491", ["nbg1", "fsn1"]));
     fake.messages = [];
-    let shown = await page("/servers/add", { type: "cx23", back: "?arch=x86" });
+    expect(await page("/servers")).toContain(
+      '<input type="hidden" name="type" value="cx23"><input type="hidden" name="location" value="nbg1">',
+    );
+    let shown = await page("/servers/add", { type: "cx23", location: "nbg1", back: "?arch=x86" });
     expect(shown).toContain(
-      "cx23 is on the catch list, up to 4.50 EUR per month. Change the limit under What to catch.",
+      "cx23 is added, up to 4.50 EUR per month, and nbg1 is added to your locations. Change both under What to catch.",
     );
     expect(shown).toContain("The telegram channel that was in force was told.");
     expect(shown).toContain('<input type="hidden" name="back" value="?arch=x86">');
-    expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cx43=16.00,cax31=21.00,cx23=4.50");
-    expect(await catcher().catchList("cx23", true)).toMatchObject({ message: "cx23 is already on the catch list." });
-    expect(await catcher().catchList("nope", true)).toMatchObject({
+    expect(shown).toContain('<a href="/setup/step/2">Order the catch list and set its limits</a>');
+    expect((await storage()).settings).toMatchObject({
+      HETZNER_CATCHER_TYPES: "cx43=16.00,cax31=21.00,cx23=4.50",
+      HETZNER_CATCHER_LOCATIONS: "fsn1,nbg1",
+    });
+    // A type on the list already changes nothing, wherever it is added from.
+    expect(await catcher().catchList("cx23", true, "fsn1")).toMatchObject({
+      message: "cx23 is already on the catch list.",
+    });
+    expect(await catcher().catchList("nope", true, "fsn1")).toMatchObject({
       message: "Hetzner offers no type nope that can be ordered.",
     });
+    expect(await catcher().catchList("cax31", false)).toMatchObject({ ok: true });
+    expect(await catcher().catchList("cax31", true, "mars1")).toMatchObject({
+      ok: false,
+      message: "Hetzner offers no cax31 in mars1.",
+    });
+    expect(await catcher().catchList("cax31", true, "fsn1")).toMatchObject({
+      message: expect.stringContaining(
+        "cax31 is added, up to 20.99 EUR per month; fsn1 is among your locations already. Change the limit under What to catch.",
+      ),
+    });
+    expect((await storage()).settings?.HETZNER_CATCHER_LOCATIONS).toBe("fsn1,nbg1");
 
     shown = await page("/servers/remove", { type: "cx43", back: "https://evil.example/" });
     expect(shown).toContain("cx43 is off the catch list.");
@@ -735,7 +771,7 @@ suite("the server list and the catch list", () => {
       ok: false,
       message: "cax31 is the only type on the catch list: add another before removing it.",
     });
-    expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cax31=21.00");
+    expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cax31=20.99");
   });
 
   it("empties the catch list after a confirmation, keeps the view, and lets a type be added again", async () => {
@@ -755,7 +791,7 @@ suite("the server list and the catch list", () => {
     expect(await catcher().arm()).toMatchObject({ ok: false });
     expect(await catcher().clearCatchList()).toMatchObject({ message: "The catch list is already empty." });
 
-    expect(await catcher().catchList("cx23", true)).toMatchObject({ ok: true });
+    expect(await catcher().catchList("cx23", true, "nbg1")).toMatchObject({ ok: true });
     expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cx23=4.49");
   });
 
@@ -784,7 +820,7 @@ suite("the server list and the catch list", () => {
       if (String(url).includes("/server_types")) await catcher().deleteSettings();
       return fetch(url, init);
     };
-    expect(await catcher().catchList("cx23", true)).toMatchObject({
+    expect(await catcher().catchList("cx23", true, "nbg1")).toMatchObject({
       ok: false,
       message: "Enter the Hetzner API token first.",
     });
@@ -803,7 +839,7 @@ suite("the server list and the catch list", () => {
     fake.failures = { "GET /locations": new Transient("network: TimeoutError") };
     expect(await page("/servers")).toContain("The server list could not be read from Hetzner: network: Transient.");
     fake.types.set("cx23", serverType("cx23", "x86", "4.49", ["nbg1"]));
-    expect(await catcher().catchList("cx23", true)).toMatchObject({ ok: true });
+    expect(await catcher().catchList("cx23", true, "nbg1")).toMatchObject({ ok: true });
     fake.failures = { "GET /server_types": [401, "unauthorized"] };
     expect(await page("/servers")).toContain("Hetzner refuses the stored token: 401 unauthorized.");
     expect(await catcher().catchList("cx33", true)).toMatchObject({
@@ -825,15 +861,14 @@ suite("the server list and the catch list", () => {
     await runDurableObjectAlarm(catcher());
     await runDurableObjectAlarm(catcher());
     expect((await catcher().view()).state.phase).toBe("bought");
-    let shown = await page("/setup");
+    let shown = await page("/setup/step/4");
     expect(shown).toContain("Your earlier choices are kept.");
     shown = await page("/setup/token", { token: "hetzner-secret" });
     // Everything else is kept, so the token was the only item left: the editor leads home.
     expect(shown).toContain("The Hetzner token is saved.");
-    shown = await page("/setup");
-    expect(shown).toContain("Filled in from your last choices.");
+    shown = await editors();
     expect(shown).toContain('name="name" value="target-2"');
-    expect(shown).toContain('value="16.00"');
+    expect(shown).toContain('name="cap:cx43" value="16.00"');
     const history = await page("/history");
     expect(history).toContain('<span class="tag ok">bought</span>');
   });
@@ -852,36 +887,79 @@ suite("the wizard, one step per page", () => {
     expect(shown).toContain('<h1 class="step-title">What to catch</h1>');
     expect(shown).toContain('<p class="back"><a href="/">← Catcher</a></p>');
     expect(shown).toContain('<a class="btn" href="/">Cancel</a>');
-    // cx43 is the cheapest type in stock: it is the one recommended.
     // No type is in stock: the cheapest, cx43, is recommended.
-    expect(shown).toContain('cx43 <span class="tag now">Recommended: cheapest</span>');
-    // Enter presses Save, not Cancel.
+    expect(shown).toContain(
+      'cx43 <span class="small">8 vCPU, 16 GB RAM, 160 GB disk, x86 · 15.99 · sold out</span> <span class="tag now">Recommended: cheapest</span>',
+    );
+    expect(shown).toContain("No type yet: add at least one.");
+    expect(shown).toContain("No location yet: add at least one.");
+    // Enter presses Save, not Cancel or a button of the lists.
     expect(shown.slice(shown.indexOf('action="/setup/step/2"')).match(/<button[^>]*>/)?.[0]).toBe(
       '<button class="enter" tabindex="-1" aria-hidden="true" name="go" value="next">',
     );
 
-    expect(await go("/setup/step/2", { "type:cx43": "1", "cap:cx43": "16.00", go: "next" })).toBe("/setup/step/3");
+    // The buttons of the lists change the page, not the settings, until Save.
+    const press = async (posted: Record<string, string>, cf?: Record<string, string>): Promise<string> =>
+      (await call("/setup/step/2", { cookie, form: posted, cf })).text();
+    shown = await press({ press: "type:add:cx43" }, { timezone: "Europe/Berlin" });
+    expect(shown).toContain('<input type="hidden" name="type:cx43" value="1">');
+    expect(shown).toContain('name="cap:cx43" value="15.99"');
+    expect(shown).toContain("Not saved yet: Save keeps these changes, Cancel drops them.");
+    expect(shown).toContain(
+      '<button class="btn small add" name="press" value="location:add:fsn1">+ fsn1 <span class="small">Falkenstein</span> <span class="tag now">near you</span></button>',
+    );
+    shown = await press({ "type:cx43": "1", "cap:cx43": "16.00", press: "type:add:cax31" });
+    expect(shown).toContain('name="cap:cx43" value="16.00"');
+    expect(shown).toContain('aria-label="Move cx43 up" disabled');
+    shown = await press({
+      "type:cx43": "1",
+      "cap:cx43": "16.00",
+      "type:cax31": "2",
+      "cap:cax31": "20.99",
+      press: "type:up:cax31",
+    });
+    expect(shown).toContain('<input type="hidden" name="type:cax31" value="1">');
+    shown = await press({
+      "type:cax31": "1",
+      "cap:cax31": "20.99",
+      "type:cx43": "2",
+      "cap:cx43": "16.00",
+      press: "type:remove:cax31",
+    });
+    expect(shown).not.toContain('name="type:cax31"');
+    shown = await press({ "type:cx43": "1", "cap:cx43": "16.00", press: "location:add:fsn1" });
+    shown = await press({ "type:cx43": "1", "cap:cx43": "16.00", "location:fsn1": "1", press: "location:add:nbg1" });
+    shown = await press({
+      "type:cx43": "1",
+      "cap:cx43": "16.00",
+      "location:fsn1": "1",
+      "location:nbg1": "2",
+      press: "location:up:nbg1",
+    });
+    expect(shown).toContain('<input type="hidden" name="location:nbg1" value="1">');
+    shown = await press({
+      "type:cx43": "1",
+      "cap:cx43": "16.00",
+      "location:nbg1": "1",
+      "location:fsn1": "2",
+      press: "location:remove:fsn1",
+    });
+    expect(shown).not.toContain('name="location:fsn1"');
+    // An unknown name or a move past the end changes nothing.
+    shown = await press({ "type:cx43": "1", "cap:cx43": "16.00", "location:nbg1": "1", press: "location:add:mars1" });
+    expect(shown).toContain('<input type="hidden" name="location:nbg1" value="1">');
+    expect(shown).not.toContain("mars1");
+    expect(await stored()).toEqual({ HETZNER_CATCHER_HCLOUD_TOKEN: "hetzner-secret", HETZNER_CATCHER_CURRENCY: "EUR" });
+
+    expect(await go("/setup/step/2", { "type:cx43": "1", "cap:cx43": "16.00", "location:nbg1": "1", go: "next" })).toBe(
+      "/setup/step/4",
+    );
     expect(await stored()).toEqual({
       HETZNER_CATCHER_HCLOUD_TOKEN: "hetzner-secret",
       HETZNER_CATCHER_CURRENCY: "EUR",
       HETZNER_CATCHER_TYPES: "cx43=16.00",
+      HETZNER_CATCHER_LOCATIONS: "nbg1",
     });
-
-    shown = await (await call("/setup/step/3", { cookie, cf: { timezone: "Europe/Berlin" } })).text();
-    expect(shown).toContain("No location yet: add at least one.");
-    expect(shown).toContain(
-      '<button class="btn small add" name="press" value="add:fsn1">+ fsn1 <span class="small">Falkenstein</span> <span class="tag now">near you</span></button>',
-    );
-    shown = await page("/setup/step/3", { press: "add:fsn1" });
-    shown = await page("/setup/step/3", { "location:fsn1": "1", press: "add:nbg1" });
-    expect((await stored()).HETZNER_CATCHER_LOCATIONS).toBe("fsn1,nbg1");
-    expect(shown).toContain('aria-label="Move fsn1 up" disabled');
-    shown = await page("/setup/step/3", { "location:fsn1": "1", "location:nbg1": "2", press: "up:nbg1" });
-    expect((await stored()).HETZNER_CATCHER_LOCATIONS).toBe("nbg1,fsn1");
-    shown = await page("/setup/step/3", { "location:nbg1": "1", "location:fsn1": "2", press: "remove:fsn1" });
-    expect((await stored()).HETZNER_CATCHER_LOCATIONS).toBe("nbg1");
-    expect(shown).toContain('<input type="hidden" name="location:nbg1" value="1">');
-    expect(await go("/setup/step/3", { "location:nbg1": "1", go: "next" })).toBe("/setup/step/4");
 
     shown = await page("/setup/step/4");
     expect(shown).toContain("<option selected>ubuntu-24.04</option>");
@@ -922,7 +1000,7 @@ suite("the wizard, one step per page", () => {
     );
     expect(await page("/?saved=server")).toContain("The new server is saved.");
     // A save that has more to say shows it at home: here the channel in force was told of the change.
-    shown = await page("/setup/step/2", { "type:cx43": "1", "cap:cx43": "15.00", go: "next" });
+    shown = await page("/setup/step/2", { "type:cx43": "1", "cap:cx43": "15.00", "location:nbg1": "1", go: "next" });
     expect(shown).toContain("Saved. The telegram channel that was in force was told.");
     expect(shown).toContain("<h2>Your catcher</h2>");
   });
@@ -936,7 +1014,12 @@ suite("the wizard, one step per page", () => {
     expect((await call("/setup/step/5", { cookie })).status).toBe(404);
     expect((await call("/setup/step/9", { cookie, form: {} })).status).toBe(404);
     // A refused save stays on its editor and says why, in words.
-    const refused = await page("/setup/step/2", { "type:cx43": "1", "cap:cx43": "much", go: "next" });
+    const refused = await page("/setup/step/2", {
+      "type:cx43": "1",
+      "cap:cx43": "much",
+      "location:nbg1": "1",
+      go: "next",
+    });
     expect(refused).toContain('<h1 class="step-title">What to catch</h1>');
     expect(refused).toContain("Saved, but this is not complete yet: Every type needs a limit: a price like 4.99.");
     expect(refused).not.toContain("HETZNER_CATCHER_");
@@ -1085,15 +1168,15 @@ suite("review fixes", () => {
     expect(await catcher().saveNotify({ notify: ["none"], telegram_chat_id: ["42"] })).toMatchObject({ ok: true });
   });
 
-  it("saves the channel that was tested, and keeps what another request saved meanwhile", async () => {
+  it("saves the channel that was tested, and keeps what another editor saved meanwhile", async () => {
     await seed({ HETZNER_CATCHER_NOTIFY: "ntfy", HETZNER_CATCHER_NTFY_URL: "https://ntfy.example/tested" });
     let during = false;
     runtime.fetch = async (url, init) => {
       if (!during && String(url).includes("ntfy.example/tested")) {
         during = true;
-        // Another tab saves the whole form, with another topic, while the test message is on its way.
-        const other = form({ name: "changed", notify: "ntfy", ntfy_url: "https://ntfy.example/untested" });
-        await catcher().saveSetup(Object.fromEntries(other.map(([name, value]) => [name, [value]])));
+        // Another tab saves the new server while the test message is on its way.
+        const other = form({ name: "changed" });
+        await catcher().saveStep(4, Object.fromEntries(other.map(([name, value]) => [name, [value]])));
       }
       return fake.fetch(url, init);
     };
@@ -1108,7 +1191,7 @@ suite("review fixes", () => {
     });
   });
 
-  it("keeps the wizard on the locations when they give too many combinations", async () => {
+  it("keeps the editor of what to catch open when it gives too many combinations", async () => {
     await page("/setup/token", { token: "hetzner-secret" });
     const posted: Record<string, string> = { go: "next" };
     for (let index = 0; index < 9; index += 1) {
@@ -1116,15 +1199,13 @@ suite("review fixes", () => {
       posted[`type:cx${index}`] = String(index + 1);
       posted[`cap:cx${index}`] = "5.00";
     }
-    const response = await call("/setup/step/2", { cookie, form: posted });
-    expect(response.status).toBe(303);
-    const shown = await page("/setup/step/3", {
+    const shown = await page("/setup/step/2", {
+      ...posted,
       "location:nbg1": "1",
       "location:fsn1": "2",
       "location:hel1": "3",
-      go: "next",
     });
-    expect(shown).toContain('<h1 class="step-title">Where</h1>');
+    expect(shown).toContain('<h1 class="step-title">What to catch</h1>');
     expect(shown).toContain("Too many types times locations for one check: remove some types or locations.");
   });
 });

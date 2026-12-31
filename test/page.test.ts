@@ -99,7 +99,7 @@ suite("the status page", () => {
     expect(page).toContain("Pause first to change a limit.");
     expect(page).toContain("Watching: checked 3 times.");
     // While watching, only the notifications can be edited from the checklist.
-    expect(page.match(/Pause to change/g)).toHaveLength(5);
+    expect(page.match(/Pause to change/g)).toHaveLength(4);
     expect(page).toContain('<a class="btn small" href="/setup/notify">Edit</a>');
     expect(page).not.toContain('href="/setup/step/2">Edit');
     expect(render({ phase: "idle", picture })).toContain('<a class="btn" href="/setup/step/2">Change limit</a>');
@@ -179,7 +179,7 @@ suite("the status page", () => {
     const fresh = render({}, { stored: { values: {}, secrets: [] } }, { present: false, errors: [] });
     expect(fresh).toContain("Set up what to buy");
     expect(fresh).toContain('<a class="btn small main" href="/setup/token">Edit</a>');
-    expect(fresh).toContain('<span class="todo">Choose at least one server type.</span>');
+    expect(fresh).toContain('<span class="todo">Choose at least one server type and one location.</span>');
     expect(fresh).not.toContain('action="/arm"');
     expect(fresh).not.toContain('action="/preflight"');
     const left = render({}, {}, { present: false, errors: ["HETZNER_CATCHER_NAME is still set on the Worker"] });

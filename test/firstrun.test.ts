@@ -82,14 +82,13 @@ it("walks the first run from an empty catcher to the start, only through the lin
 
   // Each save leads on to the next item still to be done.
   expect(at).toBe("/setup/step/2");
-  const first = /<select name="(type:[^"]+)"/.exec(page)?.[1] as string;
-  [at, page] = await submit(page, "/setup/step/2", [[first, "1"]], save);
-
-  expect(at).toBe("/setup/step/3");
-  const place = /name="press" value="(add:[^"]+)"/.exec(page)?.[1] as string;
-  [at, page] = await submit(page, "/setup/step/3", [], [["press", place]]);
-  expect(at).toBe("/setup/step/3");
-  [at, page] = await submit(page, "/setup/step/3", [], save);
+  const type = /name="press" value="(type:add:[^"]+)"/.exec(page)?.[1] as string;
+  [at, page] = await submit(page, "/setup/step/2", [], [["press", type]]);
+  expect(at).toBe("/setup/step/2");
+  const place = /name="press" value="(location:add:[^"]+)"/.exec(page)?.[1] as string;
+  [at, page] = await submit(page, "/setup/step/2", [], [["press", place]]);
+  expect(at).toBe("/setup/step/2");
+  [at, page] = await submit(page, "/setup/step/2", [], save);
 
   expect(at).toBe("/setup/step/4");
   const key = /<input type="checkbox" name="key" value="([^"]+)"/.exec(page)?.[1] as string;

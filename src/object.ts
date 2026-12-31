@@ -203,6 +203,7 @@ const CHANGED = "hetzner-catcher: the settings were changed on the status page."
 const TOKEN = `${PREFIX}HCLOUD_TOKEN`;
 const CURRENCY = `${PREFIX}CURRENCY`;
 const TYPES = `${PREFIX}TYPES`;
+const LOCATIONS = `${PREFIX}LOCATIONS`;
 const LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 function phrase(text: Key, values?: Record<string, string>): Phrase {
@@ -572,39 +573,6 @@ export class Catcher extends DurableObject<Env> {
     return { step: "form", project, values, secrets, topic, errors: "errors" in loaded ? loaded.errors : [] };
   }
 
-  /** Save the posted form. What is saved is what was posted: `loadConfig` judges it afterwards. */
-  async saveSetup(form: Form): Promise<Answer> {
-    if (running(this.#state())) return refuse(LOCKED);
-    const draft = (): Settings | undefined => {
-      const stored = this.#record();
-      return stored?.[TOKEN] ? toRecord(form, stored) : undefined;
-    };
-    let next = draft();
-    let chat: string | undefined;
-    const bot = next?.[`${PREFIX}TELEGRAM_BOT_TOKEN`];
-    if (form.find && bot) {
-      chat = await telegramChat(httpSend(runtime.fetch), bot);
-      // Telegram was asked meanwhile, and the object served other requests: look again.
-      if (running(this.#state())) return refuse(LOCKED);
-      next = draft();
-      if (next && chat) next[`${PREFIX}TELEGRAM_CHAT_ID`] = chat;
-    }
-    if (!next) return refuse("Enter the Hetzner API token first.");
-    const told = await this.#store(next, this.#config());
-    if (form.find) {
-      return chat
-        ? answer(true, phrase("Saved. Found your chat: {chat}.", { chat }), ...told)
-        : answer(
-            false,
-            phrase("Saved. No message to your bot was found: send it one and try again, or type the chat id."),
-            ...told,
-          );
-    }
-    return "config" in loadConfig(next)
-      ? answer(true, phrase("Settings saved."), ...told)
-      : answer(false, phrase("Saved, but the settings are not usable yet."), ...told);
-  }
-
   /**
    * One step of the wizard: only the settings of that step change, the others stay as stored.
    * The notification step has its own method, because it may also change while watching.
@@ -776,9 +744,10 @@ export class Catcher extends DurableObject<Env> {
 
   /**
    * Put a type on the catch list or take it off. A new one goes last, with today's price as its
-   * cap; the cap is changed in the settings form. Only the wanted types change.
+   * cap, and its `location`, the one of the row it was added from, goes last among the locations
+   * unless it is there already. Removing takes off the type only.
    */
-  async catchList(type: string, add: boolean): Promise<Answer> {
+  async catchList(type: string, add: boolean, location = ""): Promise<Answer> {
     if (running(this.#state())) return refuse(LOCKED);
     const record = this.#record();
     const token = record?.[TOKEN];
@@ -802,6 +771,9 @@ export class Catcher extends DurableObject<Env> {
         return refuse("The server list could not be read from Hetzner: {why}.", { why });
       }
       if (!found) return refuse("Hetzner offers no type {type} that can be ordered.", { type });
+      if (!found.locations.includes(location)) {
+        return refuse("Hetzner offers no {type} in {location}.", { type, location });
+      }
       // Hetzner was asked meanwhile, and the object served other requests: look again, and write
       // only into the record as it is now. Settings deleted meanwhile stay deleted.
       if (running(this.#state())) return refuse(LOCKED);
@@ -809,13 +781,13 @@ export class Catcher extends DurableObject<Env> {
       if (!now?.[TOKEN]) return refuse("Enter the Hetzner API token first.");
       const current = wantedTypes(now);
       if (current.some((entry) => entry.name === type)) return refuse("{type} is already on the catch list.", { type });
-      return this.#writeTypes(now, [...current, { name: type, cap: capFor(found.price) }], type, true);
+      return this.#writeTypes(now, [...current, { name: type, cap: capFor(found.price) }], type, location);
     }
     if (!listed) return refuse("{type} is not on the catch list.", { type });
     const next = wanted.filter((entry) => entry.name !== type);
     if (next.length === 0)
       return refuse("{type} is the only type on the catch list: add another before removing it.", { type });
-    return this.#writeTypes(record, next, type, false);
+    return this.#writeTypes(record, next, type);
   }
 
   /** Take every type off the catch list. Until one is added again the settings are not complete. */
@@ -829,22 +801,33 @@ export class Catcher extends DurableObject<Env> {
     return answer(true, phrase("The catch list is empty now. Add a type before you start watching."), ...told);
   }
 
+  /** The wanted types as `next` says, and with `location` (only when adding) among the locations. */
   async #writeTypes(
     record: Settings,
     next: { name: string; cap: string }[],
     type: string,
-    add: boolean,
+    location?: string,
   ): Promise<Answer> {
     const changed: Settings = { ...record, [TYPES]: next.map((entry) => `${entry.name}=${entry.cap}`).join(",") };
+    const places = (record[LOCATIONS] ?? "").split(",").filter(Boolean);
+    const placed = location !== undefined && !places.includes(location);
+    if (placed) changed[LOCATIONS] = [...places, location].join(",");
     const told = await this.#store(changed, this.#config());
-    const done = add
-      ? phrase("{type} is on the catch list, up to {cap} {currency} per month. Change the limit under What to catch.", {
-          type,
-          cap: next.at(-1)?.cap ?? "",
-          currency: record[CURRENCY] ?? "",
-        })
-      : phrase("{type} is off the catch list.", { type });
-    return answer(true, done, ...told);
+    if (location === undefined) return answer(true, phrase("{type} is off the catch list.", { type }), ...told);
+    const values = { type, cap: next.at(-1)?.cap ?? "", currency: record[CURRENCY] ?? "", location };
+    return answer(
+      true,
+      placed
+        ? phrase(
+            "{type} is added, up to {cap} {currency} per month, and {location} is added to your locations. Change both under What to catch.",
+            values,
+          )
+        : phrase(
+            "{type} is added, up to {cap} {currency} per month; {location} is among your locations already. Change the limit under What to catch.",
+            values,
+          ),
+      ...told,
+    );
   }
 
   async deleteSettings(): Promise<Answer> {

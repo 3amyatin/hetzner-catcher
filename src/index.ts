@@ -6,7 +6,6 @@ import {
   afterSave,
   enteredPage,
   failedPage,
-  formPage,
   historyPage,
   ITEMS,
   type Item,
@@ -27,7 +26,7 @@ import {
   tokenPage,
 } from "./page";
 import { runtime } from "./runtime";
-import { type Form, ranked, reorder } from "./wizard";
+import { draftCatch, type Form } from "./wizard";
 
 export { Catcher };
 
@@ -83,10 +82,10 @@ async function formOf(request: Request): Promise<Form> {
   return Object.fromEntries(fields);
 }
 
-const STEP_ITEMS: Record<2 | 3 | 4 | 6, Item> = { 2: "types", 3: "locations", 4: "server", 6: "checks" };
+const STEP_ITEMS: Record<2 | 4 | 6, Item> = { 2: "types", 4: "server", 6: "checks" };
 
 /**
- * The editors of the checklist, and all settings on one page. Save and Cancel lead home, or on
+ * The editors of the checklist. Save and Cancel lead home, or on
  * a first setup to the next item still to be done. While the catcher runs they answer "Pause
  * first", and nothing is read from Hetzner; only the notifications stay open.
  */
@@ -119,8 +118,11 @@ async function setup(
     const view = await catcher.view();
     return html(200, notifyPage(lang, await catcher.known(), running(view.state), notice));
   }
-  // The test and the start were steps of their own; both are on the Catcher page now.
+  // The test and the start were steps of their own, and all settings had a page of their own;
+  // all of it is on the Catcher page now. The locations are edited with the types.
   if ((path === "/setup/step/7" || path === "/setup/step/8") && !post) return redirect({}, "/");
+  if (path === "/setup") return redirect({}, "/");
+  if (path === "/setup/step/3" && !post) return redirect({}, "/setup/step/2");
   const view = await catcher.view();
   if (running(view.state)) return html(409, lockedPage(lang));
   if (path === "/setup/steps" && !post) {
@@ -137,43 +139,39 @@ async function setup(
   }
   const saved = view.settings.present;
   if (!post && path === "/setup/token") return html(200, tokenPage(lang, saved));
-  let step: 2 | 3 | 4 | 6 | undefined;
-  const numbered = /^\/setup\/step\/([2346])$/.exec(path);
-  if (numbered) step = Number(numbered[1]) as 2 | 3 | 4 | 6;
+  let step: 2 | 4 | 6 | undefined;
+  const numbered = /^\/setup\/step\/([246])$/.exec(path);
+  if (numbered) step = Number(numbered[1]) as 2 | 4 | 6;
   if (post && path === "/setup/token") {
     const token = (await request.formData()).get("token");
     notice = await catcher.setupToken(typeof token === "string" ? token : "");
     if (!notice.ok) return html(200, tokenPage(lang, saved, notice));
     return onward("token", notice);
   }
-  if (post && path === "/setup") {
+  let draft: Form | undefined;
+  if (post && step) {
     const form = await formOf(request);
-    notice = await catcher.saveSetup(form);
-    if (notice.ok && !form.find) return html(200, statusPage(lang, await catcher.view(), notice));
-  } else if (post && step) {
-    const form = await formOf(request);
-    const press = form.press?.[0];
-    if (step === 3 && press) {
-      // A button of the location list: the order changes, and the same editor shows again.
-      const data = await catcher.setup();
-      const order = reorder(ranked(form, "location"), press, data.step === "form" ? data.project.locations : []);
-      const moved: Form = Object.fromEntries(order.map((name, index) => [`location:${name}`, [String(index + 1)]]));
-      // Every press saves; only a refusal is worth a notice, the list itself shows the change.
-      const saved = await catcher.saveStep(3, moved);
-      notice = saved.ok ? undefined : saved;
-    } else {
+    // A button of the lists of what to catch: the same editor shows again with the change, unsaved.
+    if (step === 2 && form.press) draft = form;
+    else {
       notice = await catcher.saveStep(step, form);
       if (notice.ok) return onward(STEP_ITEMS[step], notice);
     }
-  } else if (post || (path !== "/setup" && !step)) {
+  } else if (post || !step) {
     return text(404, "not found");
   }
   const data = await catcher.setup();
   if (data.step === "locked") return html(409, lockedPage(lang));
   if (data.step === "failed") return html(502, failedPage(lang, path, data.say));
   if (data.step === "token") return html(200, tokenPage(lang, saved, data.notice ?? notice));
-  const form = { ...data, zone };
-  return html(200, step ? stepPage(lang, step, form, notice) : formPage(lang, form, notice));
+  const values = draft ? { ...withoutCatch(data.values), ...draftCatch(draft, data.project) } : data.values;
+  return html(200, stepPage(lang, step, { ...data, values, zone }, notice, Boolean(draft)));
+}
+
+/** The stored values without what to catch, which a draft of its editor replaces. */
+function withoutCatch(values: Record<string, string>): Record<string, string> {
+  const { TYPES: _types, LOCATIONS: _locations, ...rest } = values;
+  return rest;
 }
 
 /** The server list, and its buttons that put a type on the catch list, take it off, or empty it. */
@@ -188,8 +186,11 @@ async function servers(request: Request, lang: Lang, url: URL, catcher: DurableO
   const type = form.get("type");
   const back = form.get("back");
   let answer: Answer;
-  if (change !== "clear") answer = await catcher.catchList(typeof type === "string" ? type : "", change === "add");
-  else if (form.get("confirm") === "yes") answer = await catcher.clearCatchList();
+  const location = form.get("location");
+  if (change !== "clear") {
+    const where = typeof location === "string" ? location : "";
+    answer = await catcher.catchList(typeof type === "string" ? type : "", change === "add", where);
+  } else if (form.get("confirm") === "yes") answer = await catcher.clearCatchList();
   else {
     const message = "Tick the box to confirm.";
     answer = { ok: false, message, say: [{ text: message }] };

@@ -289,7 +289,7 @@ export function toRecord(form: Form, stored: Settings): Settings {
 }
 
 /** The steps of the wizard that save settings, and the settings each one owns. */
-export type Step = 2 | 3 | 4 | 5 | 6;
+export type Step = 2 | 4 | 5 | 6;
 
 export const NOTIFY_SETTINGS = [
   "NOTIFY",
@@ -306,8 +306,7 @@ export const NOTIFY_SETTINGS = [
 ];
 
 export const STEP_SETTINGS: Record<Step, string[]> = {
-  2: ["TYPES"],
-  3: ["LOCATIONS"],
+  2: ["TYPES", "LOCATIONS"],
   4: ["NAME", "IMAGE", "SSH_KEYS", "PROJECT_MARKER"],
   5: NOTIFY_SETTINGS,
   6: ["INTERVAL", "DAILY_REPORT", "REPORT_TIME", "TIME_ZONE", "SERVER_DETAILS", "OVERCAP_REMIND", "USER_DATA"],
@@ -339,6 +338,31 @@ export function reorder(order: string[], press: string, known: string[]): string
     [next[at], next[other]] = [next[other] as string, next[at] as string];
   }
   return next;
+}
+
+/**
+ * What to catch after one press of a button of its editor, `type:up:cx43` or `location:add:fsn1`,
+ * without saving it: the types with their limits as typed, and the locations. A type added by
+ * the press starts at today's price.
+ */
+export function draftCatch(form: Form, project: Project): { TYPES?: string; LOCATIONS?: string } {
+  const [list = "", verb = "", name = ""] = (form.press?.[0] ?? "").split(":");
+  let types = ranked(form, "type");
+  let places = ranked(form, "location");
+  const known = project.kinds.map((kind) => kind.name);
+  if (list === "type") types = reorder(types, `${verb}:${name}`, known);
+  if (list === "location") places = reorder(places, `${verb}:${name}`, project.locations);
+  const cap = (type: string): string => {
+    const typed = form[`cap:${type}`]?.[0];
+    if (typed !== undefined) return typed.trim();
+    // Only a press adds a type without a limit field, and it adds only types that are offered.
+    const kind = project.kinds.find((entry) => entry.name === type);
+    return kind ? capFor(kind.price) : "";
+  };
+  const draft: { TYPES?: string; LOCATIONS?: string } = {};
+  if (types.length) draft.TYPES = types.map((type) => `${type}=${cap(type)}`).join(",");
+  if (places.length) draft.LOCATIONS = places.join(",");
+  return draft;
 }
 
 /** The newest Ubuntu release with long-term support among the images, if there is one. */

@@ -67,8 +67,12 @@ const form = (change: Record<string, string>): [string, string][] => [
   ...Object.entries(change),
 ];
 
-const page = async (path: string, posted?: Record<string, string> | [string, string][]): Promise<string> =>
-  (await call(path, { cookie, form: posted })).text();
+/** A page as a browser shows it: a redirect after a save is followed to the page it leads to. */
+const page = async (path: string, posted?: Record<string, string> | [string, string][]): Promise<string> => {
+  const response = await call(path, { cookie, form: posted });
+  const next = response.headers.get("Location");
+  return response.status === 303 && next ? page(next) : response.text();
+};
 
 const hetzner = (): string[] => fake.requests.map(([method, path]) => `${method} ${path}`);
 const ROUTES: [string, Record<string, string> | undefined][] = [
@@ -116,7 +120,7 @@ suite("the setup, from nothing to a passing preflight", () => {
   it("takes the token, offers what the project has, and saves what the catcher reads", async () => {
     let shown = await page("/");
     expect(shown).toContain("Set up what to buy");
-    expect(shown).toContain('<a class="btn main" href="/setup/steps">Set up</a>');
+    expect(shown).toContain('<a class="btn small main" href="/setup/token">Edit</a>');
     expect(shown).not.toContain('action="/arm"');
 
     // The wizard begins with the token while none is stored.
@@ -124,16 +128,15 @@ suite("the setup, from nothing to a passing preflight", () => {
     expect(begin.status).toBe(303);
     expect(begin.headers.get("Location")).toBe("/setup/token");
     shown = await page("/setup/token");
-    expect(shown).toContain("Step 1 of 8");
+    expect(shown).toContain('<h1 class="step-title">Hetzner token</h1>');
     expect(shown).toContain('<form method="post" action="/setup/token">');
     expect(shown).toContain('type="password" name="token"');
     expect(fake.seen).toEqual([]);
     expect((await storage()).settings).toBeUndefined();
 
     shown = await page("/setup/token", { token: " hetzner-secret " });
-    expect(shown).toContain("The token works. Your account is billed in EUR.");
     // The wizard goes on with its second step: what to catch, a recommended type marked.
-    expect(shown).toContain("Step 2 of 8");
+    expect(shown).toContain('<h1 class="step-title">What to catch</h1>');
     expect(shown).toContain('<form method="post" action="/setup/step/2"');
     expect(shown).toContain("Recommended: cheapest");
     expect(hetzner()).toEqual([
@@ -169,7 +172,8 @@ suite("the setup, from nothing to a passing preflight", () => {
     fake.requests = [];
     shown = await page("/setup", FORM);
     expect(shown).toContain("Settings saved.");
-    expect(shown).toContain('action="/arm"');
+    // A first search is tested before it can start.
+    expect(shown).toContain('action="/preflight"');
     expect(shown).toContain("cx43 up to 16.00, cax31 up to 21.00");
     expect(hetzner()).toEqual([]);
     const { settings } = await storage();
@@ -265,14 +269,14 @@ suite("the setup, from nothing to a passing preflight", () => {
 
     const status = await page("/");
     expect(status).toContain("HETZNER_CATCHER_NAME is not a lowercase hostname");
-    expect(status).toContain("Continue the settings");
+    expect(status).toContain('<span class="fail">The name must be a lowercase hostname, like web-2.</span>');
     expect(status).not.toContain('action="/arm"');
   });
 
   it("refuses the second form before the first", async () => {
     const shown = await page("/setup", FORM);
     expect(shown).toContain("Enter the Hetzner API token first.");
-    expect(shown).toContain("Step 1 of 8");
+    expect(shown).toContain('<h1 class="step-title">Hetzner token</h1>');
     expect((await storage()).settings).toBeUndefined();
     expect(fake.seen).toEqual([]);
   });
@@ -290,7 +294,7 @@ suite("the token", () => {
     fake.failures = { "GET /pricing": [401, "unauthorized"] };
     const shown = await page("/setup/token", { token: "refused-token" });
     expect(shown).toContain("Hetzner refused the token: 401 unauthorized.");
-    expect(shown).toContain("Step 1 of 8");
+    expect(shown).toContain('<h1 class="step-title">Hetzner token</h1>');
     expect(shown).not.toContain("refused-token");
     expect((await storage()).settings).toBeUndefined();
     expect(hetzner()).toEqual(["GET /pricing"]);
@@ -316,7 +320,7 @@ suite("the token", () => {
 
   it("can be replaced, and the other settings stay", async () => {
     await seed();
-    expect(await page("/setup/token")).toContain("Step 1 of 8");
+    expect(await page("/setup/token")).toContain('<h1 class="step-title">Hetzner token</h1>');
     const shown = await page("/setup/token", { token: "second-token" });
     expect(shown).toContain("Your account is billed in EUR.");
     expect(shown).not.toContain("were removed");
@@ -343,7 +347,7 @@ suite("the token", () => {
     fake.failures = { "GET /server_types": [401, "unauthorized"] };
     const shown = await page("/setup");
     expect(shown).toContain("Hetzner refuses the stored token: 401 unauthorized. Enter a new one.");
-    expect(shown).toContain("Step 1 of 8");
+    expect(shown).toContain('<h1 class="step-title">Hetzner token</h1>');
     expect((await storage()).settings).toEqual(SETTINGS);
   });
 
@@ -453,9 +457,9 @@ suite("while the catcher runs", () => {
     }
     expect((await storage()).settings).toEqual(settings);
     expect(fake.seen).toHaveLength(before);
-    // The Settings tab stays in the header, but no button leads into the setup.
+    // No button leads into an editor, except the notifications while the catcher only watches.
     const status = await page("/");
-    expect(status).not.toMatch(/class="btn[^"]*" href="\/setup/);
+    expect(status).not.toMatch(/class="btn[^"]*" href="\/setup\/(?!notify)/);
     expect(status).not.toContain('action="/setup/delete"');
   }
 
@@ -507,7 +511,7 @@ suite("while the catcher runs", () => {
     expect(await runDurableObjectAlarm(catcher())).toBe(true);
     const status = await page("/");
     expect(status).toContain("The Hetzner token was deleted; your other settings are kept for the next search.");
-    expect(status).toContain('href="/setup/steps"');
+    expect(status).toContain('<a class="btn small main" href="/setup/token">Edit</a>');
     expect((await call("/setup", { cookie })).status).toBe(200);
   });
 });
@@ -541,14 +545,16 @@ suite("settings that block the catcher", () => {
     expect(status).toContain("HETZNER_CATCHER_HCLOUD_TOKEN is still set on the Worker");
     expect(status).not.toContain("from-the-worker");
     expect(status).not.toContain("old-worker-secret");
-    expect(status).toContain("Continue the settings");
+    expect(status).toContain(
+      "An old setting is still set on the Worker: Technical details on the Catcher page say which.",
+    );
   });
 
   it("names an old secret also before the setup", async () => {
     await bind({ HETZNER_CATCHER_NAME: "from-the-worker" });
     const status = await page("/");
     expect(status).toContain("HETZNER_CATCHER_NAME is still set on the Worker");
-    expect(status).toContain('href="/setup/steps">Set up</a>');
+    expect(status).toContain('<a class="btn small main" href="/setup/token">Edit</a>');
   });
 });
 
@@ -599,8 +605,8 @@ suite("deleting and changing", () => {
     const before = fake.seen.length;
     shown = await page("/setup/token", { token: "second-token" });
     expect(shown).toContain("The telegram channel that was in force could not be told.");
-    // The token check, the five listings of the form, and one attempt to tell.
-    expect(fake.seen).toHaveLength(before + 7);
+    // The token check and one attempt to tell: the notice is shown on the Catcher page, which reads nothing.
+    expect(fake.seen).toHaveLength(before + 2);
   });
 });
 
@@ -690,7 +696,7 @@ suite("the server list and the catch list", () => {
 
   it("lists every type in every location with GET requests only", async () => {
     await seed();
-    const shown = await page("/servers?location=hel1&lang=en");
+    const shown = await (await call("/servers?location=hel1&lang=en", { cookie })).text();
     expect(hetzner()).toEqual([]);
     const listed = await page("/servers?location=hel1");
     expect(hetzner()).toEqual(["GET /server_types", "GET /locations", "GET /servers"]);
@@ -705,7 +711,9 @@ suite("the server list and the catch list", () => {
     fake.types.set("cx23", serverType("cx23", "x86", "4.491", ["nbg1"]));
     fake.messages = [];
     let shown = await page("/servers/add", { type: "cx23", back: "?arch=x86" });
-    expect(shown).toContain("cx23 is on the catch list, up to 4.50 EUR per month. Change the limit in Settings.");
+    expect(shown).toContain(
+      "cx23 is on the catch list, up to 4.50 EUR per month. Change the limit under What to catch.",
+    );
     expect(shown).toContain("The telegram channel that was in force was told.");
     expect(shown).toContain('<input type="hidden" name="back" value="?arch=x86">');
     expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cx43=16.00,cax31=21.00,cx23=4.50");
@@ -816,7 +824,8 @@ suite("the server list and the catch list", () => {
     let shown = await page("/setup");
     expect(shown).toContain("Your earlier choices are kept.");
     shown = await page("/setup/token", { token: "hetzner-secret" });
-    expect(shown).toContain("Step 2 of 8");
+    // Everything else is kept, so the token was the only item left: the editor leads home.
+    expect(shown).toContain("The Hetzner token is saved.");
     shown = await page("/setup");
     expect(shown).toContain("Filled in from your last choices.");
     expect(shown).toContain('name="name" value="target-2"');
@@ -836,12 +845,13 @@ suite("the wizard, one step per page", () => {
 
   it("walks from the token to the start, and every step saves only its own settings", async () => {
     let shown = await page("/setup/token", { token: "hetzner-secret" });
-    expect(shown).toContain("Step 2 of 8");
-    expect(shown).toContain('<li class="step done"><a href="/setup/token"><span>✓</span>Hetzner token</a></li>');
+    expect(shown).toContain('<h1 class="step-title">What to catch</h1>');
+    expect(shown).toContain('<p class="back"><a href="/">← Catcher</a></p>');
+    expect(shown).toContain('<a class="btn" href="/">Cancel</a>');
     // cx43 is the cheapest type in stock: it is the one recommended.
     // No type is in stock: the cheapest, cx43, is recommended.
     expect(shown).toContain('cx43 <span class="tag now">Recommended: cheapest</span>');
-    // Enter presses Next, not Back.
+    // Enter presses Save, not Cancel.
     expect(shown.slice(shown.indexOf('action="/setup/step/2"')).match(/<button[^>]*>/)?.[0]).toBe(
       '<button class="enter" tabindex="-1" aria-hidden="true" name="go" value="next">',
     );
@@ -872,74 +882,72 @@ suite("the wizard, one step per page", () => {
     shown = await page("/setup/step/4");
     expect(shown).toContain("<option selected>ubuntu-24.04</option>");
     expect(shown).toContain("the newest Ubuntu with long-term support");
-    expect(await go("/setup/step/4", { name: "target", image: "ubuntu-24.04", key: "deploy-key", go: "back" })).toBe(
-      "/setup/step/3",
-    );
-    expect((await stored()).HETZNER_CATCHER_NAME).toBe("target");
     expect(await go("/setup/step/4", { name: "target", image: "ubuntu-24.04", key: "deploy-key", go: "next" })).toBe(
       "/setup/notify",
     );
 
     shown = await page("/setup/notify");
-    expect(shown).toContain("Step 5 of 8");
+    expect(shown).toContain('<h1 class="step-title">Notifications</h1>');
     expect(shown).toContain("Recommended");
     const channel = { notify: "telegram", telegram_bot_token: "bot-secret", telegram_chat_id: "42" };
     expect(await go("/setup/notify", { ...channel, go: "next" })).toBe("/setup/step/6");
     expect(fake.messages).toEqual(["hetzner-catcher: test message. Notifications arrive here from now on."]);
 
-    expect(await go("/setup/step/6", { interval: "15", daily_report: "on", server_details: "on", go: "next" })).toBe(
-      "/setup/step/7",
-    );
+    // The last item still to be done leads home, which offers the test. The settings were complete
+    // since the channel was saved, so the channel in force is told of the change, and home says so.
+    shown = await page("/setup/step/6", { interval: "15", daily_report: "on", server_details: "on", go: "next" });
+    expect(shown).toContain("Saved. The telegram channel that was in force was told.");
     const settings = await stored();
     expect(loadConfig(settings)).toMatchObject({
       config: { types: [{ name: "cx43", cap: "16.00" }], locations: ["nbg1"] },
     });
     expect(settings).not.toHaveProperty("HETZNER_CATCHER_PROJECT_MARKER");
 
-    shown = await page("/setup/step/7");
-    expect(shown).toContain('<button class="btn main">Test</button>');
-    expect(shown).not.toContain('<a class="btn" href="/setup/step/8">Continue</a>');
-    shown = await page("/setup/step/7", {});
+    expect(shown).toContain(
+      '<form method="post" action="/preflight" class="go"><button class="btn main">Test</button>',
+    );
+    expect(shown).not.toContain('action="/arm"');
+    shown = await page("/preflight", {});
     expect(shown).toContain("Test passed.");
-    expect(shown).toContain('<a class="btn" href="/setup/step/8">Continue</a>');
-    expect(fake.orders()).toEqual([]);
-
-    shown = await page("/setup/step/8");
     expect(shown).toContain('action="/arm"');
-    expect(shown).toContain("Looking for cx43 in nbg1.");
+    expect(shown).toContain("Watching for cx43. Nothing is ordered until you start.");
+    expect(fake.orders()).toEqual([]);
+    // Once everything is done, an editor leads home with a notice.
+    expect(await go("/setup/step/4", { name: "target", image: "ubuntu-24.04", key: "deploy-key", go: "next" })).toBe(
+      "/?saved=server",
+    );
+    expect(await page("/?saved=server")).toContain("The new server is saved.");
+    // A save that has more to say shows it at home: here the channel in force was told of the change.
+    shown = await page("/setup/step/2", { "type:cx43": "1", "cap:cx43": "15.00", go: "next" });
+    expect(shown).toContain("Saved. The telegram channel that was in force was told.");
+    expect(shown).toContain("<h2>Your catcher</h2>");
   });
 
   it("leads to the first step that is not done, and refuses what it does not know", async () => {
     await seed();
-    expect(await go("/setup/steps", undefined as never)).toBe("/setup/step/7");
+    expect(await go("/setup/steps", undefined as never)).toBe("/");
     await call("/setup/delete", { cookie, form: {} });
     await page("/setup/token", { token: "hetzner-secret" });
     expect((await call("/setup/steps", { cookie })).headers.get("Location")).toBe("/setup/step/2");
     expect((await call("/setup/step/5", { cookie })).status).toBe(404);
     expect((await call("/setup/step/9", { cookie, form: {} })).status).toBe(404);
-    // Back from the second step leads to the token, and a refused step shows its reason again.
-    expect(await go("/setup/step/2", { "type:cx43": "1", "cap:cx43": "16.00", go: "back" })).toBe("/setup/token");
+    // A refused save stays on its editor and says why, in words.
     const refused = await page("/setup/step/2", { "type:cx43": "1", "cap:cx43": "much", go: "next" });
-    expect(refused).toContain("Step 2 of 8");
-    expect(refused).toContain("Saved, but this step is not complete: HETZNER_CATCHER_TYPES");
+    expect(refused).toContain('<h1 class="step-title">What to catch</h1>');
+    expect(refused).toContain("Saved, but this is not complete yet: Every type needs a limit: a price like 4.99.");
+    expect(refused).not.toContain("HETZNER_CATCHER_");
     expect(refused).toContain('value="much"');
   });
 
-  it("shows the start only when the settings are complete and nothing is shown on the status page", async () => {
+  it("leads the old test and start steps home, where both are", async () => {
+    for (const path of ["/setup/step/7", "/setup/step/8"]) {
+      const response = await call(path, { cookie });
+      expect(response.status).toBe(303);
+      expect(response.headers.get("Location")).toBe("/");
+    }
+    expect((await call("/setup/step/7", { cookie, form: {} })).status).toBe(404);
     await call("/setup/delete", { cookie, form: {} });
-    expect(await page("/setup/step/8")).toContain("The settings are not complete yet");
-    expect(await page("/setup/step/7")).toContain('<button class="btn main" disabled>Test</button>');
-    await seed();
-    await catcher().arm();
-    expect(await page("/setup/step/8")).toContain("The catcher is watching.");
-    await catcher().disarm();
-    await catcher().reset();
-    fake.types.set("cx43", serverType("cx43", "x86", "15.99", ["nbg1"]));
-    await catcher().arm();
-    await runDurableObjectAlarm(catcher());
-    await runDurableObjectAlarm(catcher());
-    expect((await catcher().view()).state.phase).toBe("bought");
-    expect(await page("/setup/step/8")).toContain("A result is still shown on the status page");
+    expect(await page("/")).toContain("Complete the items above first.");
   });
 });
 
@@ -954,6 +962,7 @@ suite("the notifications, also while watching", () => {
     expect(checked).toBeDefined();
     let shown = await page("/setup/step/2");
     expect(shown).toContain('<a href="/setup/notify">Change the notifications</a>');
+    expect(await page("/")).toContain('<a class="btn small" href="/setup/notify">Edit</a>');
     shown = await page("/setup/notify");
     expect(shown).toContain("The catcher keeps watching while you change this.");
     expect(shown).toContain('name="notify" value="telegram" checked');
@@ -976,7 +985,9 @@ suite("the notifications, also while watching", () => {
       telegram_chat_id: "42",
       go: "next",
     });
-    expect(shown).toContain("The notification settings are not complete:");
+    expect(shown).toContain(
+      "The notification settings are not complete; nothing was changed: Pushover needs the API token of your application. Pushover needs your user key.",
+    );
     expect(fake.messages).toHaveLength(1);
 
     fake.notifyStatus = 200;
@@ -1005,6 +1016,16 @@ suite("the notifications, also while watching", () => {
     expect(hetzner()).not.toContain("GET /ssh_keys");
     expect(hetzner()).toContain("GET /server_types");
 
+    // Saved with the Save button, the editor leads home and says the same.
+    const response = await call("/setup/notify", {
+      cookie,
+      form: { notify: "ntfy", ntfy_url: "https://ntfy.example/new-topic", telegram_chat_id: "42", go: "next" },
+    });
+    expect(response.headers.get("Location")).toBe("/?saved=notify&sent=ntfy");
+    expect(await page("/?saved=notify&sent=ntfy")).toContain(
+      "The notifications are saved. A test message was sent by ntfy.",
+    );
+    expect(await page("/?saved=nothing&sent=ntfy")).not.toContain("are saved");
     shown = await page("/setup/notify", { notify: "none" });
     expect(shown).toContain("Saved. Nothing is sent from now on.");
     expect((await storage()).settings).toMatchObject({ HETZNER_CATCHER_NOTIFY: "none" });
@@ -1099,7 +1120,7 @@ suite("review fixes", () => {
       "location:hel1": "3",
       go: "next",
     });
-    expect(shown).toContain("Step 3 of 8");
-    expect(shown).toContain("combinations");
+    expect(shown).toContain('<h1 class="step-title">Where</h1>');
+    expect(shown).toContain("Too many types times locations for one check: remove some types or locations.");
   });
 });

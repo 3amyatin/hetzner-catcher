@@ -42,6 +42,7 @@ import { fill, type Key, type Phrase } from "./i18n";
 import { runtime } from "./runtime";
 import {
   capFor,
+  explain,
   type Form,
   type Kind,
   kinds,
@@ -122,6 +123,8 @@ export interface View {
   now: number;
   /** The settings as a page may know them: whether they exist, what is wrong, and no secret. */
   settings: { present: boolean; errors: string[]; shown?: Shown };
+  /** The stored settings that are no secret, without the prefix, and the names of the stored secrets. */
+  stored: { values: Record<string, string>; secrets: string[] };
 }
 
 /** What an action answers: its phrases for the page to translate, and the same in English. */
@@ -192,8 +195,8 @@ const ORDER_RUNNING: Key = "An order is running; try again in a minute.";
 const PICTURE_EVERY = 3_600_000;
 const HOUR = 3_600_000;
 const RUNS_SHOWN = 100;
-const INVALID = "the settings became incomplete; Settings lists what is missing";
-const INVALID_SAY: Key = "The settings are not complete yet: Settings lists what is missing.";
+const INVALID = "the settings became incomplete; the Catcher page lists what is missing";
+const INVALID_SAY: Key = "The settings are not complete yet: the Catcher page lists what is missing.";
 const LOCKED: Key =
   "Pause first: the settings cannot change while the catcher is watching or an order is being followed.";
 const CHANGED = "hetzner-catcher: the settings were changed on the status page.";
@@ -481,7 +484,16 @@ export class Catcher extends DurableObject<Env> {
       "config" in loaded
         ? { present: true, errors: [], shown: show(loaded.config) }
         : { present: loaded.present, errors: loaded.errors };
-    return { state, events, purchases, alarmAt: await this.ctx.storage.getAlarm(), now: runtime.now(), settings };
+    const { values, secrets } = known(this.#record() ?? {});
+    return {
+      state,
+      events,
+      purchases,
+      alarmAt: await this.ctx.storage.getAlarm(),
+      now: runtime.now(),
+      settings,
+      stored: { values, secrets },
+    };
   }
 
   // -------------------------------------------------------------------------------------------
@@ -612,7 +624,12 @@ export class Catcher extends DurableObject<Env> {
       (settings.includes("LOCATIONS") && error.includes("combinations"));
     const own = "errors" in loaded ? loaded.errors.filter(mine) : [];
     return own.length
-      ? answer(false, phrase("Saved, but this step is not complete: {errors}.", { errors: own.join("; ") }), ...told)
+      ? answer(
+          false,
+          phrase("Saved, but this is not complete yet:"),
+          ...explain(own).map((text) => phrase(text)),
+          ...told,
+        )
       : answer(true, phrase("Saved."), ...told);
   }
 
@@ -646,7 +663,11 @@ export class Catcher extends DurableObject<Env> {
     }
     const loaded = loadNotify(next);
     if ("errors" in loaded) {
-      return refuse("The notification settings are not complete: {errors}.", { errors: loaded.errors.join("; ") });
+      return answer(
+        false,
+        phrase("The notification settings are not complete; nothing was changed:"),
+        ...explain(loaded.errors).map((text) => phrase(text)),
+      );
     }
     const channel = loaded.notify.channel;
     if (channel !== "none") {
@@ -817,7 +838,7 @@ export class Catcher extends DurableObject<Env> {
     const changed: Settings = { ...record, [TYPES]: next.map((entry) => `${entry.name}=${entry.cap}`).join(",") };
     const told = await this.#store(changed, this.#config());
     const done = add
-      ? phrase("{type} is on the catch list, up to {cap} {currency} per month. Change the limit in Settings.", {
+      ? phrase("{type} is on the catch list, up to {cap} {currency} per month. Change the limit under What to catch.", {
           type,
           cap: next.at(-1)?.cap ?? "",
           currency: record[CURRENCY] ?? "",

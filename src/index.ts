@@ -3,28 +3,28 @@ import { adminKey } from "./catcher";
 import { LANGS, type Lang, pick } from "./i18n";
 import { type Answer, Catcher, running } from "./object";
 import {
+  afterSave,
   enteredPage,
   failedPage,
   formPage,
   historyPage,
+  ITEMS,
+  type Item,
   keyPage,
   lockedPage,
   loginPage,
   misconfiguredPage,
   notifyPage,
-  type Progress,
-  progress,
+  open,
   readFilter,
   SLIDER_HASH,
+  savedNotice,
   serversPage,
   signedOutPage,
   signInFailedPage,
-  startPage,
   statusPage,
   stepPage,
-  testPage,
   tokenPage,
-  WIZARD,
 } from "./page";
 import { runtime } from "./runtime";
 import { type Form, ranked, reorder } from "./wizard";
@@ -83,15 +83,12 @@ async function formOf(request: Request): Promise<Form> {
   return Object.fromEntries(fields);
 }
 
-/** Where Back and Next of a step lead. */
-function went(form: Form, back: string, next: string): string {
-  return form.go?.[0] === "back" ? back : next;
-}
+const STEP_ITEMS: Record<2 | 3 | 4 | 6, Item> = { 2: "types", 3: "locations", 4: "server", 6: "checks" };
 
 /**
- * The setup pages: the wizard, one step per page, and all settings on one page. While the
- * catcher runs they answer "Pause first", and nothing is read from Hetzner; only the
- * notification step and the test stay open.
+ * The editors of the checklist, and all settings on one page. Save and Cancel lead home, or on
+ * a first setup to the next item still to be done. While the catcher runs they answer "Pause
+ * first", and nothing is read from Hetzner; only the notifications stay open.
  */
 async function setup(
   request: Request,
@@ -101,50 +98,51 @@ async function setup(
   zone: string | undefined,
 ): Promise<Response> {
   const post = request.method === "POST";
-  let view = await catcher.view();
-  let stored = await catcher.known();
-  const done = (): Progress => progress(stored.values, stored.secrets, view);
   let notice: Answer | undefined;
+  // A save that has more to say than "saved", such as prices dropped with a new currency or the
+  // old channel told of the change, shows it on the Catcher page instead of going on silently.
+  const onward = async (item: Item, answer: Answer, extra = ""): Promise<Response> => {
+    const view = await catcher.view();
+    if (answer.say.length > 1) return html(200, statusPage(lang, view, answer));
+    return redirect({}, afterSave(view, item, extra));
+  };
 
   if (path === "/setup/notify") {
     if (post) {
       const form = await formOf(request);
       notice = await catcher.saveNotify(form);
-      if (notice.ok && !form.find && form.go) return redirect({}, went(form, "/setup/step/4", "/setup/step/6"));
-      view = await catcher.view();
-      stored = await catcher.known();
+      if (notice.ok && !form.find && form.go) {
+        const channel = (await catcher.known()).values.NOTIFY;
+        return onward("notify", notice, channel && channel !== "none" ? `&sent=${channel}` : "");
+      }
     }
-    return html(200, notifyPage(lang, stored, done(), running(view.state), notice));
+    const view = await catcher.view();
+    return html(200, notifyPage(lang, await catcher.known(), running(view.state), notice));
   }
-  if (path === "/setup/step/7") {
-    if (post) {
-      notice = await catcher.preflight();
-      view = await catcher.view();
-    }
-    return html(200, testPage(lang, view, done(), notice));
-  }
-  if (path === "/setup/step/8" && !post) return html(200, startPage(lang, view, done()));
+  // The test and the start were steps of their own; both are on the Catcher page now.
+  if ((path === "/setup/step/7" || path === "/setup/step/8") && !post) return redirect({}, "/");
+  const view = await catcher.view();
   if (running(view.state)) return html(409, lockedPage(lang));
   if (path === "/setup/steps" && !post) {
-    const open = done().findIndex((finished, index) => index > 0 && !finished);
-    const [, href] = WIZARD[open < 0 ? 1 : open] as [unknown, string];
-    return redirect({}, stored.secrets.includes("HCLOUD_TOKEN") ? href : "/setup/token");
+    const first = open(view)[0];
+    return redirect({}, ITEMS.find((item) => item.id === first)?.href ?? "/");
   }
   if (post && path === "/setup/delete") {
     const answer = await catcher.deleteSettings();
     return html(200, statusPage(lang, await catcher.view(), answer));
   }
   const saved = view.settings.present;
-  if (!post && path === "/setup/token") return html(200, tokenPage(lang, saved, done()));
+  if (!post && path === "/setup/token") return html(200, tokenPage(lang, saved));
   let step: 2 | 3 | 4 | 6 | undefined;
   const numbered = /^\/setup\/step\/([2346])$/.exec(path);
   if (numbered) step = Number(numbered[1]) as 2 | 3 | 4 | 6;
   if (post && path === "/setup/token") {
     const token = (await request.formData()).get("token");
     notice = await catcher.setupToken(typeof token === "string" ? token : "");
-    if (!notice.ok) return html(200, tokenPage(lang, saved, done(), notice));
-    step = 2;
-  } else if (post && path === "/setup") {
+    if (!notice.ok) return html(200, tokenPage(lang, saved, notice));
+    return onward("token", notice);
+  }
+  if (post && path === "/setup") {
     const form = await formOf(request);
     notice = await catcher.saveSetup(form);
     if (notice.ok && !form.find) return html(200, statusPage(lang, await catcher.view(), notice));
@@ -152,7 +150,7 @@ async function setup(
     const form = await formOf(request);
     const press = form.press?.[0];
     if (step === 3 && press) {
-      // A button of the location list: the order changes, and the same step shows again.
+      // A button of the location list: the order changes, and the same editor shows again.
       const data = await catcher.setup();
       const order = reorder(ranked(form, "location"), press, data.step === "form" ? data.project.locations : []);
       const moved: Form = Object.fromEntries(order.map((name, index) => [`location:${name}`, [String(index + 1)]]));
@@ -161,23 +159,17 @@ async function setup(
       notice = saved.ok ? undefined : saved;
     } else {
       notice = await catcher.saveStep(step, form);
-      if (notice.ok)
-        return redirect(
-          {},
-          went(form, step === 2 ? "/setup/token" : (WIZARD[step - 2]?.[1] as string), WIZARD[step]?.[1] as string),
-        );
+      if (notice.ok) return onward(STEP_ITEMS[step], notice);
     }
   } else if (post || (path !== "/setup" && !step)) {
     return text(404, "not found");
   }
   const data = await catcher.setup();
   if (data.step === "locked") return html(409, lockedPage(lang));
-  if (data.step === "failed") return html(502, failedPage(lang, data.say));
-  view = await catcher.view();
-  stored = await catcher.known();
-  if (data.step === "token") return html(200, tokenPage(lang, saved, done(), data.notice ?? notice));
+  if (data.step === "failed") return html(502, failedPage(lang, path, data.say));
+  if (data.step === "token") return html(200, tokenPage(lang, saved, data.notice ?? notice));
   const form = { ...data, zone };
-  return html(200, step ? stepPage(lang, step, form, done(), notice) : formPage(lang, form, notice));
+  return html(200, step ? stepPage(lang, step, form, notice) : formPage(lang, form, notice));
 }
 
 /** The server list, and its buttons that put a type on the catch list, take it off, or empty it. */
@@ -337,7 +329,8 @@ export default {
     }
 
     const catcher = env.CATCHER.getByName("catcher");
-    if (!post && url.pathname === "/") return html(200, statusPage(lang, await catcher.view()));
+    if (!post && url.pathname === "/")
+      return html(200, statusPage(lang, await catcher.view(), savedNotice(url.searchParams)));
     if (!post && url.pathname === "/history")
       return html(200, historyPage(lang, await catcher.history(), runtime.now()));
     if (url.pathname === "/servers" || url.pathname.startsWith("/servers/"))

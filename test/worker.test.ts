@@ -112,7 +112,8 @@ suite("with a session", () => {
       "limit 16.00 EUR",
       "Stock appears after the first check.",
       "deploy-key",
-      'action="/arm"',
+      // A first search is tested before it can start.
+      'action="/preflight"',
     ]) {
       expect(page).toContain(expected);
     }
@@ -190,7 +191,8 @@ suite("with a session", () => {
     expect(page).toContain("HETZNER_CATCHER_TYPES needs pairs");
     expect(page).not.toContain('action="/arm"');
     expect(page).not.toContain('action="/preflight"');
-    expect(page).toContain("Continue the settings");
+    expect(page).toContain('<span class="fail">Every type needs a limit: a price like 4.99.</span>');
+    expect(page.split("Technical details")[0]).not.toContain("HETZNER_CATCHER_");
     const status = (await (await call("/status.json", { cookie })).json()) as { errors: string[]; setUp: boolean };
     expect(status.errors).toHaveLength(2);
     expect(status.setUp).toBe(true);

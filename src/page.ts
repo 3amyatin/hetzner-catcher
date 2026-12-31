@@ -1,7 +1,17 @@
 import { money, type Result, type Shown } from "./catcher";
 import { type Key, LANGS, type Lang, type Phrase, t } from "./i18n";
 import { type Answer, type Owned, type Run, running, type Servers, type Setup, type View } from "./object";
-import { capFor, LINKS, type Place, type Row, recommendedImage, zonesFor } from "./wizard";
+import {
+  capFor,
+  explain,
+  LINKS,
+  NOTIFY_SETTINGS,
+  type Place,
+  type Row,
+  recommendedImage,
+  STEP_SETTINGS,
+  zonesFor,
+} from "./wizard";
 
 /** Everything on the pages is server-rendered text. Every value goes through this. */
 function esc(value: unknown): string {
@@ -163,17 +173,32 @@ table.pick th[scope=row]{text-transform:none;letter-spacing:0;font-size:15px;col
 .in-stock{color:var(--ok);font-weight:600}
 button.enter{position:absolute;left:-9999px}
 .center{max-width:440px;margin:8vh auto 0}
-@media (max-width:640px){.pick-row{grid-template-columns:1fr}.steps.wizard{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}.go{justify-items:start}.steps{grid-template-columns:1fr 1fr}h1.title{font-size:22px}nav{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto}.tools{margin-left:auto}nav a{padding:6px 10px;white-space:nowrap}}
+.go-all{display:grid;gap:10px;justify-items:end}
+.check{list-style:none;margin:0;padding:0}
+.check li{display:grid;grid-template-columns:28px 1fr auto;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.check li:first-child{border-top:0;padding-top:0}
+.check .mark{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--off-soft);color:var(--off)}
+.check li.done .mark{background:var(--ok-soft);color:var(--ok)}
+.check li.open .mark{background:var(--warn-soft);color:var(--warn)}
+.todo{color:var(--warn)}
+.check .act{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:flex-start}
+.check .act .go{justify-items:end}
+.back{margin:12px 0 0;font-size:14px}.back a{text-decoration:none;font-weight:600}
+@media (max-width:640px){.check li{grid-template-columns:28px 1fr}.check .act,.check .act .go{grid-column:2;justify-content:flex-start;justify-items:start}.go-all{justify-items:start}.pick-row{grid-template-columns:1fr}.steps.wizard{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}.go{justify-items:start}.steps{grid-template-columns:1fr 1fr}h1.title{font-size:22px}nav{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto}.tools{margin-left:auto}nav a{padding:6px 10px;white-space:nowrap}}
 `;
 
-type Tab = "status" | "servers" | "history" | "settings" | "none";
+type Tab = "status" | "servers" | "history" | "none";
 
 const TABS: [Tab, string, Key][] = [
-  ["status", "/", "Status"],
+  ["status", "/", "Catcher"],
   ["servers", "/servers", "Servers"],
   ["history", "/history", "History"],
-  ["settings", "/setup/steps", "Settings"],
 ];
+
+/** The way home from every page that is not home. */
+function home(lang: Lang): string {
+  return `<p class="back"><a href="/">← ${tx(lang, "Catcher")}</a></p>`;
+}
 
 const NAMES: Record<Lang, string> = { en: "EN", de: "DE", ru: "RU" };
 
@@ -317,7 +342,206 @@ function types(config: Shown): string {
   return config.types.map((entry) => entry.name).join(" / ");
 }
 
-/** The phase in one word, a sentence and what can be done now. */
+/** The settings of the job, in the order of a first setup: the checklist of the Catcher page and its editors. */
+export const ITEMS = [
+  { id: "token", label: "Hetzner token", href: "/setup/token", settings: ["HCLOUD_TOKEN", "CURRENCY"] },
+  { id: "types", label: "What to catch", href: "/setup/step/2", settings: STEP_SETTINGS[2] },
+  { id: "locations", label: "Where", href: "/setup/step/3", settings: STEP_SETTINGS[3] },
+  { id: "server", label: "The new server", href: "/setup/step/4", settings: STEP_SETTINGS[4] },
+  { id: "notify", label: "Notifications", href: "/setup/notify", settings: NOTIFY_SETTINGS },
+  { id: "checks", label: "Checks and reports", href: "/setup/step/6", settings: STEP_SETTINGS[6] },
+] as const satisfies readonly { id: string; label: Key; href: string; settings: readonly string[] }[];
+
+export type Item = (typeof ITEMS)[number]["id"];
+
+/** What is done: the six settings items, then the test, then watching. Index 0 is the token. */
+export type Progress = boolean[];
+
+/** Which items are done, from what is stored and from the state. */
+export function progress(values: Record<string, string>, secrets: string[], view: View): Progress {
+  const report = view.state.report;
+  return [
+    secrets.includes("HCLOUD_TOKEN"),
+    values.TYPES !== undefined,
+    values.LOCATIONS !== undefined,
+    values.NAME !== undefined && values.IMAGE !== undefined && values.SSH_KEYS !== undefined,
+    values.NOTIFY !== undefined,
+    // Nothing of this item is required; its editor proposes 15 seconds, so a saved interval marks it.
+    values.INTERVAL !== undefined,
+    // A new token is a new test: the passed one was for the token deleted after the purchase.
+    secrets.includes("HCLOUD_TOKEN") && Boolean(report && report.title === "Preflight" && report.passed),
+    view.state.phase === "armed",
+  ];
+}
+
+/**
+ * What is wrong with each settings item, in words; empty when it is done. `wrong` says that the
+ * validator refused what was saved, as opposed to an item not saved yet.
+ */
+function problems(view: View): { said: Key[]; wrong: boolean }[] {
+  const { values, secrets } = view.stored;
+  const done = progress(values, secrets, view);
+  // Before the first save of an item its settings are missing anyway; once saved, the validator speaks.
+  const errors = view.settings.present ? view.settings.errors : [];
+  return ITEMS.map((item, index) => {
+    const said = explain(errors, [...item.settings]);
+    return done[index] || said.length ? { said, wrong: said.length > 0 } : { said: [MISSING[item.id]], wrong: false };
+  });
+}
+
+/** What an item says before it was saved once. */
+const MISSING: Record<Item, Key> = {
+  token: "Enter the API token of your Hetzner project.",
+  types: "Choose at least one server type.",
+  locations: "Choose at least one location.",
+  server: "Choose a name, a system and SSH keys for the new server.",
+  notify: "Choose how you are told.",
+  checks: "Not chosen yet: the defaults are used until you save them once.",
+};
+
+/** The editors still to be done, in order: the first-run path goes through them. */
+export function open(view: View): Item[] {
+  return problems(view).flatMap(({ said }, index) =>
+    said.length ? [(ITEMS[index] as (typeof ITEMS)[number]).id] : [],
+  );
+}
+
+/** Where an editor leads after a save: the next item still to be done, else home with a notice. */
+export function afterSave(view: View, saved: Item, extra = ""): string {
+  const next = open(view)[0];
+  return next ? (ITEMS.find((item) => item.id === next) as (typeof ITEMS)[number]).href : `/?saved=${saved}${extra}`;
+}
+
+const SAVED: Record<Item, Key> = {
+  token: "The Hetzner token is saved.",
+  types: "What to catch is saved.",
+  locations: "The locations are saved.",
+  server: "The new server is saved.",
+  notify: "The notifications are saved.",
+  checks: "Checks and reports are saved.",
+};
+
+/** The notice of `/?saved=`, for an item the query names; anything else names none. */
+export function savedNotice(query: URLSearchParams): Answer | undefined {
+  const id = ITEMS.find((item) => item.id === query.get("saved"))?.id;
+  if (!id) return undefined;
+  const say: Phrase[] = [{ text: SAVED[id] }];
+  const channel = query.get("sent");
+  if (id === "notify" && channel && /^[a-z]{1,12}$/.test(channel)) {
+    say.push({ text: "A test message was sent by {channel}.", values: { channel } });
+  }
+  return { ok: true, message: "", say };
+}
+
+/** The channels as the checklist names them: the product names stay as they are. */
+const PRODUCTS: Record<string, string> = { pushover: "Pushover", ntfy: "ntfy", telegram: "Telegram" };
+
+/** A list in words: "a, then b, then c". */
+function inOrder(lang: Lang, parts: string[]): string {
+  return parts.length ? parts.reduce((all, part) => t(lang, "{first}, then {next}", { first: all, next: part })) : "";
+}
+
+/** The one line that says what an item holds now, for the checklist. */
+function summary(lang: Lang, id: Item, values: Record<string, string>, secrets: string[]): string {
+  const currency = values.CURRENCY ?? "";
+  if (id === "token") {
+    return secrets.includes("HCLOUD_TOKEN")
+      ? tx(lang, "Saved; your account is billed in {currency}.", { currency })
+      : "";
+  }
+  if (id === "types") {
+    const pairs = split(values.TYPES).map((pair) => pair.split("=").map((part) => part.trim()));
+    return esc(
+      inOrder(
+        lang,
+        pairs.map(([name, cap]) => `${name} ≤ ${cap ?? ""} ${currency}`.trim()),
+      ),
+    );
+  }
+  if (id === "locations") return esc(inOrder(lang, split(values.LOCATIONS)));
+  if (id === "server") {
+    if (values.NAME === undefined) return "";
+    return tx(lang, "{name} with {image}; SSH keys: {keys}", {
+      name: values.NAME,
+      image: values.IMAGE ?? "",
+      keys: split(values.SSH_KEYS).join(", "),
+    });
+  }
+  if (id === "notify") {
+    const channel = values.NOTIFY ?? "";
+    if (channel === "email") return tx(lang, "E-mail, sent by Cloudflare");
+    if (channel === "none") return tx(lang, "Not at all");
+    return esc(PRODUCTS[channel] ?? channel);
+  }
+  if (values.INTERVAL === undefined) return "";
+  const report =
+    values.DAILY_REPORT === "off"
+      ? t(lang, "no daily report")
+      : t(lang, "daily report at {time} {zone}", {
+          time: values.REPORT_TIME ?? "08:00",
+          zone: values.TIME_ZONE ?? "UTC",
+        });
+  return esc(`${t(lang, "every {n} s", { n: values.INTERVAL })}; ${report}`);
+}
+
+/** The checklist: every item with its state, what it holds or what is missing, and its editor. */
+function checklist(lang: Lang, view: View): string {
+  const { state } = view;
+  const { values, secrets } = view.stored;
+  const done = progress(values, secrets, view);
+  const said = problems(view);
+  const first = said.findIndex((entry) => entry.said.length);
+  const live = running(state);
+  const row = (kind: string, mark: string, label: Key, line: string, act: string): string =>
+    `<li class="${kind}"><span class="mark" aria-hidden="true">${mark}</span><div><b>${tx(lang, label)}</b>` +
+    `<div class="small">${line}</div></div><div class="act">${act}</div></li>`;
+  const items = ITEMS.map((item, index) => {
+    const { said: words, wrong } = said[index] as { said: Key[]; wrong: boolean };
+    const ok = !words.length;
+    const line = ok
+      ? summary(lang, item.id, values, secrets)
+      : `<span class="${wrong ? "fail" : "todo"}">${words.map((text) => tx(lang, text)).join(" ")}</span>`;
+    // While the catcher watches only the notifications can change; during an order nothing can.
+    const editable = !live || (item.id === "notify" && state.phase === "armed" && !state.job);
+    const act = !editable
+      ? `<span class="small">${tx(lang, state.phase === "armed" ? "Pause to change" : "Wait until the order is done")}</span>`
+      : `<a class="btn small${index === first ? " main" : ""}" href="${item.href}">${tx(lang, "Edit")}</a>`;
+    return row(ok ? "done" : "open", ok ? "✓" : String(index + 1), item.label, line, act);
+  });
+  const config = view.settings.shown;
+  const report = state.report?.title === "Preflight" ? state.report : undefined;
+  const tested = done[6] as boolean;
+  const testLine = report
+    ? tx(lang, report.passed ? "Passed at {time}." : "Failed at {time}: the report below says why.", {
+        time: clock(report.at),
+      })
+    : tx(lang, "Not tested yet. The test buys nothing.");
+  let testAct = `<span class="small">${tx(lang, "Complete the items above first.")}</span>`;
+  if (state.job) testAct = "";
+  else if (config && (state.phase === "armed" || state.phase === "idle" || state.phase === "stopped")) {
+    testAct = action(lang, "/preflight", "Test", "small");
+    if (state.phase !== "armed") {
+      testAct += action(
+        lang,
+        "/rehearsal",
+        "Paid test order",
+        "small",
+        "I understand: this costs the price of a few minutes of the cheapest matching server.",
+      );
+    }
+  } else if (config) testAct = "";
+  const watching = state.phase === "armed";
+  const watchLine = watching
+    ? tx(lang, "Watching: checked {polls} times.", { polls: state.polls })
+    : state.phase === "bought"
+      ? tx(lang, "A server was bought: see above.")
+      : tx(lang, "Not started. Start watching at the top of this page once the test passed.");
+  items.push(row(tested ? "done" : "", tested ? "✓" : "7", "Test", testLine, testAct));
+  items.push(row(watching ? "done" : "", watching ? "✓" : "8", "Watching", watchLine, ""));
+  return `<section class="card"><h2>${tx(lang, "Your catcher")}</h2><ol class="check">${items.join("")}</ol></section>`;
+}
+
+/** The phase in one word, a sentence and the one thing to do now. */
 function hero(lang: Lang, view: View): string {
   const { state, now } = view;
   const { shown, present } = view.settings;
@@ -369,46 +593,44 @@ function hero(lang: Lang, view: View): string {
     if (!state.follow && !ready)
       lead += ` <span class="fail">${tx(lang, "Create action: {status}. Look at the server in the Hetzner Console.", { status: String(result.action ?? "unknown") })}</span>`;
     lead += ` ${tx(lang, "The Hetzner token was deleted; your other settings are kept for the next search.")}`;
-    if (!state.follow) go = action(lang, "/reset", "Start a new search");
+    if (!state.follow) go = action(lang, "/reset", "Start a new search", "main");
   } else if (!shown) {
     title = present ? tx(lang, "Finish the settings") : tx(lang, "Set up what to buy");
-    lead = present
-      ? tx(lang, "Some settings are missing. Nothing can be watched before they are complete.")
-      : tx(lang, "Choose server types, a price limit and where to be told. Nothing is ordered by that.");
-    lead += errorList(view.settings.errors);
-    go = `<a class="btn main" href="/setup/steps">${tx(lang, present ? "Continue the settings" : "Set up")}</a>`;
-    if (state.phase === "stopped") pill = "Stopped";
+    const general = open(view).length ? [] : explain(view.settings.errors);
+    lead =
+      (present
+        ? tx(lang, "Some settings are missing: the list below says what, and its Edit button fixes it.")
+        : tx(lang, "Choose server types, a price limit and where to be told. Nothing is ordered by that.")) +
+      general.map((text) => ` <span class="fail">${tx(lang, text)}</span>`).join("");
+    if (state.phase === "stopped") {
+      pill = "Stopped";
+      go = action(lang, "/reset", "Clear result");
+    }
   } else {
+    const tested = view.state.report?.title === "Preflight" && view.state.report.passed;
     pill = state.phase === "stopped" ? "Stopped" : "Ready";
     title = state.phase === "stopped" ? tx(lang, "Stopped without buying") : tx(lang, "Ready to start watching");
     lead =
       state.phase === "stopped"
         ? `<span lang="en">${esc(state.reason ?? "")}</span>`
         : tx(lang, "Watching for {types}. Nothing is ordered until you start.", { types: types(shown) });
-    go = action(
-      lang,
-      "/arm",
-      "Start watching",
-      "main",
-      "I understand: one server is bought for real money as soon as one is available.",
-    );
+    // The very first search is tested before it starts; afterwards the owner may start again at once.
+    const start = tested || state.run > 0;
+    if (!start) lead += ` ${tx(lang, "Test first: it checks everything against Hetzner and buys nothing.")}`;
+    go = start
+      ? action(
+          lang,
+          "/arm",
+          "Start watching",
+          "main",
+          "I understand: one server is bought for real money as soon as one is available.",
+        )
+      : action(lang, "/preflight", "Test", "main");
+    if (state.phase === "stopped") go += action(lang, "/reset", "Clear result");
   }
-  const tested = view.state.report?.title === "Preflight" && view.state.report.passed;
-  const marks: [Key, "done" | "now" | ""][] = [
-    ["Settings", shown || state.phase === "bought" ? "done" : "now"],
-    ["Test", tested || running(state) || state.phase === "bought" ? "done" : shown ? "now" : ""],
-    ["Watching", state.phase === "armed" ? "now" : state.phase === "bought" ? "done" : ""],
-    ["Server ready", state.phase === "bought" ? (state.result?.action === "success" ? "done" : "now") : ""],
-  ];
-  const steps = marks
-    .map(
-      ([label, mark], index) =>
-        `<li class="step ${mark}"><span>${mark === "done" ? "✓" : index + 1}</span>${tx(lang, label)}</li>`,
-    )
-    .join("");
   return (
     `<section class="card hero"><div><span class="pill ${kind}"><b aria-hidden="true"></b>${tx(lang, pill)}</span>` +
-    `<h1>${title}</h1><p>${lead}</p></div><div>${go}</div><ol class="steps">${steps}</ol></section>`
+    `<h1>${title}</h1><p>${lead}</p></div><div class="go-all">${go}</div></section>`
   );
 }
 
@@ -460,29 +682,6 @@ function stock(lang: Lang, view: View, config: Shown): string {
   return `<section class="card"><h2>${tx(lang, "What you are waiting for")}</h2><div class="grid">${cards}</div><p class="small">${when} ${tx(lang, "Prices are net per month. Types and places are tried in this order.")}</p></section>`;
 }
 
-function more(lang: Lang, view: View): string {
-  const { state } = view;
-  const config = view.settings.shown;
-  const forms: string[] = [];
-  const test = (): string =>
-    `<div class="row">${action(lang, "/preflight", "Test")}<span class="hint">${tx(lang, "Checks the settings against your Hetzner project without buying, and sends you one test message.")}</span></div>`;
-  if (state.job) return "";
-  if (state.phase === "armed" && config) forms.push(test());
-  if ((state.phase === "idle" || state.phase === "stopped") && config) {
-    forms.push(test());
-    forms.push(
-      `<div class="row">${action(lang, "/rehearsal", "Paid test order", "", "I understand: this costs the price of a few minutes of the cheapest matching server.")}` +
-        `<span class="hint">${tx(lang, "Buys the cheapest matching server for real and deletes it right away, to prove that buying works.")}</span></div>`,
-    );
-  }
-  if (state.phase === "stopped") {
-    forms.push(
-      `<div class="row">${action(lang, "/reset", "Clear result")}<span class="hint">${tx(lang, "Forget the stop and its reason.")}</span></div>`,
-    );
-  }
-  return forms.length ? `<section class="card"><h2>${tx(lang, "More")}</h2>${forms.join("")}</section>` : "";
-}
-
 function report(lang: Lang, view: View): string {
   const last = view.state.report;
   if (!last) return "";
@@ -527,11 +726,11 @@ export function statusPage(lang: Lang, view: View, notice?: Answer): string {
   const { state } = view;
   const live = running(state);
   return page(
-    { lang, title: "Status", tab: "status", here: "/", refresh: live ? 5 : undefined },
+    { lang, title: "Catcher", tab: "status", here: "/", refresh: live ? 5 : undefined },
     banner(lang, notice) +
       hero(lang, view) +
+      checklist(lang, view) +
       (config && state.phase !== "bought" ? overCap(lang, view, config) + stock(lang, view, config) : "") +
-      more(lang, view) +
       report(lang, view) +
       technical(lang, view),
   );
@@ -579,7 +778,7 @@ export function historyPage(lang: Lang, runs: Run[], now: number): string {
     `<section class="card"><h2>${tx(lang, "Bought servers")}</h2>` +
     (bought.length
       ? `<div class="bought">${cards}</div>`
-      : `<p class="hint">${tx(lang, "No server bought by the catcher yet. Your other servers are on the Servers page.")}</p>`) +
+      : `<p class="hint">${tx(lang, "No server bought by the catcher yet.")} <a href="/servers">${tx(lang, "Your other servers are on the Servers page.")}</a></p>`) +
     `</section>`;
   const rows = runs
     .map((run) => {
@@ -597,7 +796,7 @@ export function historyPage(lang: Lang, runs: Run[], now: number): string {
     : `<p class="hint">${tx(lang, "No search yet. Every time you start watching, a row appears here.")}</p>`;
   return page(
     { lang, title: "History", tab: "history", here: "/history" },
-    `<h1 class="title">${tx(lang, "History")}</h1><p class="sub">${tx(lang, "The servers the catcher bought, and below them every search, newest first.")}</p>` +
+    `${home(lang)}<h1 class="title">${tx(lang, "History")}</h1><p class="sub">${tx(lang, "The servers the catcher bought, and below them every search, newest first.")}</p>` +
       boughtCard +
       `<section class="card"><h2>${tx(lang, "Searches")}</h2>${table}</section>`,
   );
@@ -987,7 +1186,7 @@ function viewBar(lang: Lang, filter: Filter, currency: string, listed: number, l
 
 export function serversPage(lang: Lang, data: Servers, filter: Filter, search: string, notice?: Answer): string {
   const frame: Frame = { lang, title: "Servers", tab: "servers", here: "/servers" };
-  const head = `<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "The servers you have, then every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")}</p>`;
+  const head = `${home(lang)}<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "The servers you have, then every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")}</p>`;
   if (data.step === "token") {
     return page(
       frame,
@@ -1066,11 +1265,8 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
 // ---------------------------------------------------------------------------------------------
 // The settings
 
-function settingsPage(lang: Lang, body: string): string {
-  return page(
-    { lang, title: "Settings", tab: "settings", here: "/setup" },
-    `<h1 class="title">${tx(lang, "Settings")}</h1>${body}`,
-  );
+function settingsPage(lang: Lang, here: string, body: string): string {
+  return page({ lang, title: "Settings", tab: "status", here }, home(lang) + body);
 }
 
 function link(url: string, text: string): string {
@@ -1081,23 +1277,25 @@ function link(url: string, text: string): string {
 export function lockedPage(lang: Lang): string {
   return settingsPage(
     lang,
+    "/",
     `<section class="card"><h2>${tx(lang, "Pause first")}</h2><p class="hint">${tx(lang, "The settings cannot change while the catcher is watching, a paid test order runs or a new server is being created.")}</p>` +
       `<p class="hint">${tx(lang, "The notifications can change while it watches.")} <a href="/setup/notify">${tx(lang, "Change the notifications")}</a></p>` +
-      `<a class="btn" href="/">${tx(lang, "Back to the status")}</a></section>`,
+      `<a class="btn" href="/">${tx(lang, "Back to the Catcher")}</a></section>`,
   );
 }
 
-export function failedPage(lang: Lang, say: Phrase[]): string {
+export function failedPage(lang: Lang, here: string, say: Phrase[]): string {
   return settingsPage(
     lang,
-    `<div class="notice no" role="alert">${said(lang, say)}</div><section class="card"><a class="btn" href="/setup">${tx(lang, "Try again")}</a></section>`,
+    here,
+    `<div class="notice no" role="alert">${said(lang, say)}</div><section class="card"><div class="row"><a class="btn main" href="${esc(here)}">${tx(lang, "Try again")}</a><a class="btn" href="/">${tx(lang, "Back to the Catcher")}</a></div></section>`,
   );
 }
 
 /** Step one: the token. It is checked against Hetzner before it is stored. */
-export function tokenPage(lang: Lang, saved: boolean, done: Progress, notice?: Answer): string {
+export function tokenPage(lang: Lang, saved: boolean, notice?: Answer): string {
   const body =
-    `<section class="card">${intro(lang, 1, "The catcher reads prices and stock and buys with a token of the Hetzner project in which the server should appear.")}` +
+    `<section class="card">${intro(lang, "token", "The catcher reads prices and stock and buys with a token of the Hetzner project in which the server should appear.")}` +
     (saved
       ? `<p class="saved">${tx(lang, "Your earlier choices are kept. Only the token is asked for again, because it is deleted after every purchase.")}</p>`
       : "") +
@@ -1107,8 +1305,8 @@ export function tokenPage(lang: Lang, saved: boolean, done: Progress, notice?: A
     `<form method="post" action="/setup/token"><label class="field"><b>${tx(lang, "Hetzner API token")}</b>` +
     `<input class="wide" type="password" name="token" autocomplete="off" required autofocus>` +
     `<span class="small">${link(LINKS.token, tx(lang, "How to create one"))}. ${tx(lang, "It is checked with one read request and kept by this Worker; no page shows it again.")}</span></label>` +
-    `<div class="row steer" style="justify-content:flex-end"><button class="btn main">${tx(lang, "Continue")}</button></div></form></section>`;
-  return wizardPage(lang, 1, done, body, notice);
+    `${steer(lang)}</form></section>`;
+  return editorPage(lang, "/setup/token", body, notice);
 }
 
 function field(label: string, control: string, hint = ""): string {
@@ -1359,6 +1557,7 @@ export function formPage(lang: Lang, setup: FormSetup, notice?: Answer): string 
 
   return settingsPage(
     lang,
+    "/setup",
     banner(lang, notice) +
       `<p class="sub">${tx(lang, "All settings on one page.")} <a href="/setup/steps">${tx(lang, "Step by step instead")}</a></p>` +
       (errors.length
@@ -1384,65 +1583,23 @@ export function formPage(lang: Lang, setup: FormSetup, notice?: Answer): string 
 }
 
 // ---------------------------------------------------------------------------------------------
-// The wizard: one step per page
+// The editors: one page per item of the checklist, each with Save and Cancel
 
-/** What every step shows in its bar: which steps are done. Index 0 is step 1. */
-export type Progress = boolean[];
-
-export const WIZARD: [Key, string][] = [
-  ["Hetzner token", "/setup/token"],
-  ["What to catch", "/setup/step/2"],
-  ["Favourite locations", "/setup/step/3"],
-  ["The new server", "/setup/step/4"],
-  ["Notifications", "/setup/notify"],
-  ["Checks and reports", "/setup/step/6"],
-  ["Test", "/setup/step/7"],
-  ["Start watching", "/setup/step/8"],
-];
-
-/** Which steps are done, from what is stored and from the state. */
-export function progress(values: Record<string, string>, secrets: string[], view: View): Progress {
-  const report = view.state.report;
-  return [
-    secrets.includes("HCLOUD_TOKEN"),
-    values.TYPES !== undefined,
-    values.LOCATIONS !== undefined,
-    values.NAME !== undefined && values.IMAGE !== undefined && values.SSH_KEYS !== undefined,
-    values.NOTIFY !== undefined,
-    // Nothing on this step is required; the wizard proposes 15 seconds, so a saved interval marks it.
-    values.INTERVAL !== undefined,
-    // A new token is a new test: the passed one was for the token deleted after the purchase.
-    secrets.includes("HCLOUD_TOKEN") && Boolean(report && report.title === "Preflight" && report.passed),
-    view.state.phase === "armed",
-  ];
+function editorPage(lang: Lang, here: string, body: string, notice?: Answer): string {
+  return settingsPage(lang, here, banner(lang, notice) + body);
 }
 
-function wizardPage(lang: Lang, step: number, done: Progress, body: string, notice?: Answer): string {
-  const bar = WIZARD.map(([label, href], index) => {
-    const kind = index + 1 === step ? "now" : done[index] ? "done" : "";
-    const current = index + 1 === step ? ' aria-current="step"' : "";
-    return `<li class="step ${kind}"><a href="${href}"${current}><span>${done[index] && index + 1 !== step ? "✓" : index + 1}</span>${tx(lang, label)}</a></li>`;
-  }).join("");
-  return settingsPage(
-    lang,
-    `<ol class="steps wizard">${bar}</ol>` +
-      banner(lang, notice) +
-      body +
-      `<p class="small"><a href="/setup">${tx(lang, "All settings on one page")}</a></p>`,
-  );
+/** An editor's own heading and why it is asked. */
+function intro(lang: Lang, item: Item, why: Key, values?: Record<string, string | number>): string {
+  const { label } = ITEMS.find((entry) => entry.id === item) as (typeof ITEMS)[number];
+  return `<h1 class="step-title">${tx(lang, label)}</h1><p class="lead">${tx(lang, why, values)}</p>`;
 }
 
-/** A step's own heading and why it is asked. */
-function intro(lang: Lang, step: number, why: Key, values?: Record<string, string | number>): string {
-  const [label] = WIZARD[step - 1] as [Key, string];
-  return `<h2>${tx(lang, "Step {step} of 8", { step })}</h2><h1 class="step-title">${tx(lang, label)}</h1><p class="lead">${tx(lang, why, values)}</p>`;
-}
-
-/** Back and Next. Enter presses Next, because the first button of the form is a hidden Next. */
-function steer(lang: Lang, next: Key = "Save and continue"): string {
+/** Cancel and Save. Enter presses Save, because the first button of the form is a hidden Save. */
+function steer(lang: Lang): string {
   return (
-    `<div class="row steer"><button class="btn" name="go" value="back" formnovalidate>${tx(lang, "Back")}</button>` +
-    `<button class="btn main" name="go" value="next">${tx(lang, next)}</button></div>`
+    `<div class="row steer"><a class="btn" href="/">${tx(lang, "Cancel")}</a>` +
+    `<button class="btn main" name="go" value="next">${tx(lang, "Save")}</button></div>`
   );
 }
 
@@ -1453,8 +1610,8 @@ function stepForm(action: string, lang: Lang, body: string): string {
   );
 }
 
-/** Steps 2, 3, 4 and 6: what the Hetzner project offers is read for them. */
-export function stepPage(lang: Lang, step: 2 | 3 | 4 | 6, setup: FormSetup, done: Progress, notice?: Answer): string {
+/** The editors that read what the Hetzner project offers: what to catch, where, the new server, checks and reports. */
+export function stepPage(lang: Lang, step: 2 | 3 | 4 | 6, setup: FormSetup, notice?: Answer): string {
   const { values, project } = setup;
   const currency = values.CURRENCY ?? "";
   let body = "";
@@ -1462,7 +1619,7 @@ export function stepPage(lang: Lang, step: 2 | 3 | 4 | 6, setup: FormSetup, done
     body =
       intro(
         lang,
-        2,
+        "types",
         "Choose the server types you want, in the order you want them: 1 is tried first. The limit is the most you pay per month, net in {currency}; it starts at today's price.",
         { currency },
       ) +
@@ -1499,7 +1656,7 @@ export function stepPage(lang: Lang, step: 2 | 3 | 4 | 6, setup: FormSetup, done
     body =
       intro(
         lang,
-        3,
+        "locations",
         "The catcher buys in the first location of this list that has a wanted type in stock. More locations give more chances; put the ones you like best on top.",
       ) +
       (chosen
@@ -1512,79 +1669,33 @@ export function stepPage(lang: Lang, step: 2 | 3 | 4 | 6, setup: FormSetup, done
       `<p class="small">${link(LINKS.locations, tx(lang, "Where Hetzner's locations are"))}</p>`;
   } else if (step === 4) {
     body =
-      intro(lang, 4, "What the bought server is called, which system it starts with and who may log in.") +
+      intro(lang, "server", "What the bought server is called, which system it starts with and who may log in.") +
       serverFields(lang, setup, true);
   } else {
     body =
       intro(
         lang,
-        6,
+        "checks",
         "How often the catcher looks, and what it tells you while it waits. The defaults suit most people.",
       ) + moreFields(lang, setup, true);
   }
-  return wizardPage(lang, step, done, stepForm(`/setup/step/${step}`, lang, body), notice);
+  return editorPage(lang, `/setup/step/${step}`, stepForm(`/setup/step/${step}`, lang, body), notice);
 }
 
-/** Step 5: the channel. It works while watching, because nothing of the project is read. */
+/** The notifications: they work while watching, because nothing of the project is read. */
 export function notifyPage(
   lang: Lang,
   known: { values: Record<string, string>; secrets: string[]; topic?: string },
-  done: Progress,
   watching: boolean,
   notice?: Answer,
 ): string {
   const body =
     intro(
       lang,
-      5,
+      "notify",
       "How you hear of a purchase, of types above your limit and of the daily report. Saving sends one test message, and nothing changes when it does not arrive.",
     ) +
     (watching ? `<p class="saved">${tx(lang, "The catcher keeps watching while you change this.")}</p>` : "") +
     notifyFields(lang, known, true);
-  return wizardPage(lang, 5, done, stepForm("/setup/notify", lang, body), notice);
-}
-
-/** Step 7: the test, with its report. */
-export function testPage(lang: Lang, view: View, done: Progress, notice?: Answer): string {
-  const { shown, errors } = view.settings;
-  const summary = shown
-    ? `<dl lang="en">${shown.rows.map(({ name, value }) => `<dt>${esc(name)}</dt><dd class="mono">${esc(value)}</dd>`).join("")}</dl>`
-    : `<h3 class="log-title">${tx(lang, "Still missing")}</h3>${errorList(errors)}`;
-  const body =
-    `<section class="card">${intro(lang, 7, "The test checks every setting against your Hetzner project and sends you one message. It buys nothing.")}` +
-    summary +
-    `<form method="post" action="/setup/step/7" class="row"><a class="btn" href="/setup/step/6">${tx(lang, "Back")}</a>` +
-    `<button class="btn main"${shown ? "" : " disabled"}>${tx(lang, "Test")}</button>` +
-    (done[6] ? `<a class="btn" href="/setup/step/8">${tx(lang, "Continue")}</a>` : "") +
-    `</form></section>` +
-    report(lang, view);
-  return wizardPage(lang, 7, done, body, notice);
-}
-
-/** Step 8: the start, with the box that spends money. */
-export function startPage(lang: Lang, view: View, done: Progress): string {
-  const config = view.settings.shown;
-  const watching = view.state.phase === "armed";
-  let content: string;
-  if (watching) {
-    content = `<p class="saved">${tx(lang, "The catcher is watching.")}</p><a class="btn main" href="/">${tx(lang, "Back to the status")}</a>`;
-  } else if (view.state.phase !== "idle") {
-    content = `<p class="hint">${tx(lang, "A result is still shown on the status page: clear it there first.")}</p><a class="btn" href="/">${tx(lang, "Back to the status")}</a>`;
-  } else if (!config) {
-    content = `<p class="hint">${tx(lang, "The settings are not complete yet: Settings lists what is missing.")}</p>`;
-  } else {
-    content =
-      `<p>${tx(lang, "Looking for {types} in {locations}.", { types: types(config), locations: config.locations.join(", ") })}</p>` +
-      action(
-        lang,
-        "/arm",
-        "Start watching",
-        "main",
-        "I understand: one server is bought for real money as soon as one is available.",
-      );
-  }
-  const body =
-    `<section class="card start">${intro(lang, 8, "From now on the catcher checks Hetzner and buys the first wanted server that is in stock within its limit. You can pause it any time.")}` +
-    `${content}<p class="row"><a class="btn" href="/setup/step/7">${tx(lang, "Back")}</a></p></section>`;
-  return wizardPage(lang, 8, done, body);
+  return editorPage(lang, "/setup/notify", stepForm("/setup/notify", lang, body), notice);
 }

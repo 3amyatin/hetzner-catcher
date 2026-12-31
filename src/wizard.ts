@@ -15,6 +15,7 @@ import {
   TELEGRAM,
   type Transport,
 } from "./catcher";
+import type { Key } from "./i18n";
 
 /** The stored settings: `HETZNER_CATCHER_*` names with text values, as `loadConfig` reads them. */
 export type Settings = Record<string, string>;
@@ -356,4 +357,82 @@ export function zonesFor(timeZone: string | undefined): string[] {
   if (region === "America") return ["us-east", "us-west"];
   if (region === "Asia" || region === "Australia" || region === "Pacific") return ["ap-southeast"];
   return [];
+}
+
+/** A sentence for every setting that a page can name in words, and the field it is in. */
+const WORDS: Record<string, { missing: Key; wrong: Key }> = {
+  HCLOUD_TOKEN: {
+    missing: "Enter the API token of your Hetzner project.",
+    wrong: "Enter the API token of your Hetzner project.",
+  },
+  CURRENCY: {
+    missing: "Enter the API token of your Hetzner project.",
+    wrong: "Enter the API token of your Hetzner project.",
+  },
+  TYPES: { missing: "Choose at least one server type.", wrong: "Every type needs a limit: a price like 4.99." },
+  LOCATIONS: { missing: "Choose at least one location.", wrong: "Choose at least one location." },
+  NAME: { missing: "Give the new server a name.", wrong: "The name must be a lowercase hostname, like web-2." },
+  IMAGE: { missing: "Choose a system for the new server.", wrong: "Choose a system for the new server." },
+  SSH_KEYS: { missing: "Choose at least one SSH key.", wrong: "Choose at most a few different SSH keys." },
+  PROJECT_MARKER: {
+    missing: "The existing server must differ from the name of the new one.",
+    wrong: "The existing server must differ from the name of the new one.",
+  },
+  NOTIFY: { missing: "Choose how you are told.", wrong: "Choose how you are told." },
+  TELEGRAM_BOT_TOKEN: {
+    missing: "Telegram needs the token of your bot.",
+    wrong: "The token of your bot has spaces in it.",
+  },
+  TELEGRAM_CHAT_ID: { missing: "Telegram needs a chat id.", wrong: "The chat id is a number, or @channelname." },
+  NTFY_URL: {
+    missing: "ntfy needs the address of your topic.",
+    wrong: "The topic address is an https address of one topic.",
+  },
+  NTFY_TOKEN: { missing: "The access token has spaces in it.", wrong: "The access token has spaces in it." },
+  PUSHOVER_TOKEN: {
+    missing: "Pushover needs the API token of your application.",
+    wrong: "The Pushover token and user key are 30 letters and digits each.",
+  },
+  PUSHOVER_USER: {
+    missing: "Pushover needs your user key.",
+    wrong: "The Pushover token and user key are 30 letters and digits each.",
+  },
+  EMAIL_API_TOKEN: {
+    missing: "E-mail needs a Cloudflare API token.",
+    wrong: "The Cloudflare API token has spaces in it.",
+  },
+  EMAIL_ACCOUNT_ID: {
+    missing: "E-mail needs your Cloudflare account id.",
+    wrong: "The Cloudflare account id is 32 letters and digits.",
+  },
+  EMAIL_FROM: { missing: "E-mail needs a sender address.", wrong: "An e-mail address is not valid." },
+  EMAIL_TO: { missing: "E-mail needs your address.", wrong: "An e-mail address is not valid." },
+};
+
+/** What the checks and reports step says about any of its settings. */
+const CHECKS_WRONG: Key = "A value under Checks and reports is not valid: open it to see which.";
+
+/**
+ * The validator's problems in words a person can act on, without a setting name, each once.
+ * `only` keeps the problems of these settings; without it every problem is said.
+ */
+export function explain(errors: string[], only?: string[]): Key[] {
+  const said = new Set<Key>();
+  for (const error of errors) {
+    if (!error.startsWith(PREFIX) || error.includes(" is still set on the Worker")) {
+      if (!only)
+        said.add("An old setting is still set on the Worker: Technical details on the Catcher page say which.");
+      continue;
+    }
+    const [setting = ""] = error.slice(PREFIX.length).split(" ");
+    if (only && !only.includes(setting)) continue;
+    if (setting === "TYPES" && error.includes("combinations")) {
+      said.add("Too many types times locations for one check: remove some types or locations.");
+      continue;
+    }
+    const words = WORDS[setting];
+    if (words) said.add(error.endsWith(" is missing") ? words.missing : words.wrong);
+    else said.add(CHECKS_WRONG);
+  }
+  return [...said];
 }

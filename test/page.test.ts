@@ -3,14 +3,22 @@ import { type Offer, type Result, show } from "../src/catcher";
 import { fill, type Lang, pick, t, table } from "../src/i18n";
 import type { Run, Servers, State, View } from "../src/object";
 import { applyFilter, historyPage, readFilter, SLIDER_HASH, SLIDER_SCRIPT, serversPage, statusPage } from "../src/page";
-import { nextName, offers, type Row } from "../src/wizard";
+import { nextName, offers, type Row, SECRETS } from "../src/wizard";
 import { LOCATIONS, PLACES, serverType } from "./fake-cloud";
-import { CONFIG } from "./helpers";
+import { CONFIG, SETTINGS } from "./helpers";
 
 const NOW = Date.UTC(2026, 0, 2, 3, 4, 5);
 
 const VALID: View["settings"] = { present: true, errors: [], shown: show(CONFIG) };
 const INVALID: View["settings"] = { present: true, errors: ["HETZNER_CATCHER_NAME is missing"] };
+
+/** What a finished setup has stored, as a page may know it. */
+const STORED: View["stored"] = { values: {}, secrets: [] };
+for (const [key, value] of Object.entries(SETTINGS)) {
+  const name = key.replace("HETZNER_CATCHER_", "");
+  if (SECRETS.includes(name)) STORED.secrets.push(name);
+  else STORED.values[name] = value;
+}
 
 function render(state: Partial<State>, extra: Partial<View> = {}, settings = VALID, lang: Lang = "en"): string {
   const view: View = {
@@ -20,6 +28,7 @@ function render(state: Partial<State>, extra: Partial<View> = {}, settings = VAL
     alarmAt: null,
     now: NOW,
     settings,
+    stored: STORED,
     ...extra,
   };
   return statusPage(lang, view);
@@ -63,7 +72,11 @@ suite("the status page", () => {
     expect(page).toContain("Available, but above your limit:");
     expect(page).toContain("cax31 nbg1 25.00 EUR");
     expect(page).toContain("Pause first to change a limit.");
-    expect(page).toContain('<li class="step now"><span>3</span>Watching</li>');
+    expect(page).toContain("Watching: checked 3 times.");
+    // While watching, only the notifications can be edited from the checklist.
+    expect(page.match(/Pause to change/g)).toHaveLength(5);
+    expect(page).toContain('<a class="btn small" href="/setup/notify">Edit</a>');
+    expect(page).not.toContain('href="/setup/step/2">Edit');
     expect(render({ phase: "idle", picture })).toContain('<a class="btn" href="/setup/step/2">Change limit</a>');
   });
 
@@ -84,16 +97,16 @@ suite("the status page", () => {
     expect(done).toContain('action="/reset"');
     expect(done).not.toContain('action="/arm"');
     expect(done).not.toContain("http-equiv");
-    expect(done).toContain('<li class="step done"><span>✓</span>Server ready</li>');
+    expect(done).toContain("A server was bought: see above.");
     const failed = render({ phase: "bought", result: { ...result, action: "error (timeout)" } });
     expect(failed).toContain("Your server target was ordered, but its creation did not report success");
     expect(failed).toContain("Create action: error (timeout). Look at the server in the Hetzner Console.");
     expect(failed).not.toContain("is ready");
-    expect(failed).toContain('<li class="step now"><span>4</span>Server ready</li>');
+    expect(failed).toContain('href="/setup/token">Edit</a>');
   });
 
   it("shows a stop with its reason and lets the owner start again or clear it", () => {
-    const page = render({ phase: "stopped", reason: "401 unauthorized" });
+    const page = render({ phase: "stopped", run: 2, reason: "401 unauthorized" });
     expect(page).toContain("Stopped without buying");
     expect(page).toContain('<span lang="en">401 unauthorized</span>');
     expect(page).toContain('action="/arm"');
@@ -129,25 +142,35 @@ suite("the status page", () => {
     expect(page).not.toContain('action="/preflight"');
     const idle = render({}, {}, INVALID);
     expect(idle).toContain("Finish the settings");
-    expect(idle).toContain("HETZNER_CATCHER_NAME is missing");
-    expect(idle).toContain('<a class="btn main" href="/setup/steps">Continue the settings</a>');
+    // The validator's words stay under the technical details; the checklist says it in words.
+    const [top] = idle.split("Technical details") as [string];
+    expect(top).not.toContain("HETZNER_CATCHER_");
+    expect(top).toContain('<span class="fail">Give the new server a name.</span>');
+    expect(top).toContain('<a class="btn small main" href="/setup/step/4">Edit</a>');
     expect(idle).not.toContain('class="type"');
   });
 
   it("leads into the setup while nothing runs", () => {
-    const fresh = render({}, {}, { present: false, errors: [] });
+    const fresh = render({}, { stored: { values: {}, secrets: [] } }, { present: false, errors: [] });
     expect(fresh).toContain("Set up what to buy");
-    expect(fresh).toContain('<a class="btn main" href="/setup/steps">Set up</a>');
+    expect(fresh).toContain('<a class="btn small main" href="/setup/token">Edit</a>');
+    expect(fresh).toContain('<span class="todo">Choose at least one server type.</span>');
     expect(fresh).not.toContain('action="/arm"');
-    expect(fresh).toContain('<li class="step now"><span>1</span>Settings</li>');
+    expect(fresh).not.toContain('action="/preflight"');
     const left = render({}, {}, { present: false, errors: ["HETZNER_CATCHER_NAME is still set on the Worker"] });
     expect(left).toContain("HETZNER_CATCHER_NAME is still set on the Worker");
     const ready = render({ report: { title: "Preflight", at: NOW, passed: true, lines: [] } });
-    expect(ready).toContain('<li class="step done"><span>✓</span>Test</li>');
+    expect(ready).toContain('<li class="done"><span class="mark" aria-hidden="true">✓</span><div><b>Test</b>');
+    expect(ready).toContain('action="/arm"');
+    const untested = render({});
+    expect(untested).toContain(
+      '<form method="post" action="/preflight" class="go"><button class="btn main">Test</button>',
+    );
+    expect(untested).not.toContain('action="/arm"');
   });
 
   it("speaks German and Russian, and keeps the words of the catcher English", () => {
-    const de = render({ phase: "stopped", reason: "401 unauthorized" }, {}, VALID, "de");
+    const de = render({ phase: "stopped", run: 2, reason: "401 unauthorized" }, {}, VALID, "de");
     expect(de).toContain('<html lang="de">');
     expect(de).toContain("Ohne Kauf gestoppt");
     expect(de).toContain("Beobachtung starten");

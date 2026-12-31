@@ -694,7 +694,8 @@ export function applyFilter(rows: Row[], filter: Filter, listed: ReadonlySet<str
   const turn = filter.reverse ? -1 : 1;
   return kept.sort(
     (left, right) =>
-      (filter.first ? onList(left, right) : 0) ||
+      // Sorted by the catch list itself, that column decides, so that a second click turns it over.
+      (filter.first && filter.sort !== "list" ? onList(left, right) : 0) ||
       turn * by[filter.sort](left, right) ||
       left.type.localeCompare(right.type) ||
       left.location.localeCompare(right.location),

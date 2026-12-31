@@ -347,7 +347,7 @@ suite("the server list", () => {
     expect(names("sort=now")).toEqual(["cax31@hel1", "cx23@nbg1", "ccx13@fsn1", "cx23@fsn1", "cx23@hel1"]);
     expect(names("sort=now&deprecated=on").indexOf("cx22@nbg1")).toBe(5);
     expect(names("sort=list", ["ccx13"])[0]).toBe("ccx13@fsn1");
-    expect(names("sort=list&reverse=on&first=off", ["ccx13"]).at(-1)).toBe("ccx13@fsn1");
+    expect(names("sort=list&reverse=on", ["ccx13"]).at(-1)).toBe("ccx13@fsn1");
   });
 
   it("keeps the catch list above the rest whatever the sort, until that is turned off", () => {

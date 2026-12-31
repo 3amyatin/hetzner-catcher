@@ -745,7 +745,7 @@ suite("the server list and the catch list", () => {
     const listed = await page("/servers?location=hel1");
     expect(hetzner()).toEqual(["GET /server_types", "GET /locations", "GET /servers"]);
     expect(listed).toContain("Helsinki, FI");
-    expect(listed).toContain('<tr class="watched"><td><b class="mono">cx43</b>');
+    expect(listed).toContain('<tr class="watched"><td class="lead"><b class="mono">cx43</b>');
     expect(listed.slice(listed.indexOf("What Hetzner offers"))).not.toContain('<span class="mono">nbg1</span>');
     expect(shown).toBe("");
   });

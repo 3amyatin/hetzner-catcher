@@ -369,7 +369,6 @@ const TEXTS = {
   "Signed in": { de: "Angemeldet", ru: "Вход выполнен" },
   "Signed out": { de: "Abgemeldet", ru: "Вы вышли" },
   Size: { de: "Größe", ru: "Размер" },
-  "Sort by": { de: "Sortieren nach", ru: "Сортировка" },
   "Start a new search": { de: "Neue Suche beginnen", ru: "Начать новый поиск" },
   "Start watching": { de: "Beobachtung starten", ru: "Начать слежение" },
   Started: { de: "Gestartet", ru: "Начало" },
@@ -924,6 +923,12 @@ const TEXTS = {
   },
   "Time zone of the report": { de: "Zeitzone des Berichts", ru: "Часовой пояс отчёта" },
   "{zone}, your browser": { de: "{zone}, dein Browser", ru: "{zone}, ваш браузер" },
+  "Clear this filter": { de: "Diesen Filter aufheben", ru: "Снять этот фильтр" },
+  "Filters and columns": { de: "Filter und Spalten", ru: "Фильтры и столбцы" },
+  "A click on a column heading sorts by it; a second click turns it over.": {
+    de: "Ein Klick auf eine Spaltenüberschrift sortiert danach, ein zweiter kehrt die Reihenfolge um.",
+    ru: "Щелчок по заголовку столбца сортирует по нему, второй — в обратном порядке.",
+  },
 } satisfies Record<string, { de: string; ru: string }>;
 
 export type Key = keyof typeof TEXTS;

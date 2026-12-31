@@ -137,7 +137,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 th a{color:inherit;text-decoration:none}th a:hover,th[aria-sort]{color:var(--ink)}
 .view{margin:12px 0}.view .tick{align-items:center}
-td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
 tr:last-child td{border-bottom:0}
 td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .tag{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
@@ -148,6 +148,9 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 tr.watched td:first-child{box-shadow:inset 3px 0 var(--brand)}
 tr.watched td:first-child .small{white-space:nowrap}
 .filters{display:grid;gap:14px}
+.panel{margin:10px 0 14px}.panel>summary{cursor:pointer;font-weight:600;padding:6px 0}.panel[open]>summary{margin-bottom:12px}
+.panel .view{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.active a.clear{font-size:14px;padding:5px 12px;border-radius:99px;background:var(--brand-soft);color:var(--brand);text-decoration:none;font-weight:600;white-space:nowrap}
 .pick-row{display:grid;grid-template-columns:170px 1fr;gap:6px 16px;align-items:center}
 .pick-row .label{font-size:13px;color:var(--muted)}.pick-row .label b{color:var(--ink)}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
@@ -194,6 +197,16 @@ button.enter{position:absolute;left:-9999px}
 .check .act{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:flex-start}
 .check .act .go{justify-items:end}
 .back{margin:12px 0 0;font-size:14px}.back a{text-decoration:none;font-weight:600}
+@media (max-width:640px){
+table.cards thead{display:none}
+table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:12px 0;border-bottom:1px solid var(--line)}
+table.cards tbody tr:last-child{border-bottom:0}
+table.cards td{padding:0;border:0}
+table.cards td.lead{flex:1 1 calc(100% - 170px);min-width:0}
+table.cards td.act{flex:0 0 auto;margin-left:auto}
+table.cards td[data-label]::before{content:attr(data-label) " ";color:var(--muted);font-size:13px}
+tr.watched td:first-child{box-shadow:none}
+.c-traffic,.cpu-kind,.c-created{display:none}}
 @media (max-width:640px){.check li{grid-template-columns:28px 1fr}.check .act,.check .act .go{grid-column:2;justify-content:flex-start;justify-items:start}.go-all{justify-items:start}.pick-row{grid-template-columns:1fr}.steps.wizard{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}.go{justify-items:start}.steps{grid-template-columns:1fr 1fr}h1.title{font-size:22px}nav{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto}.tools{margin-left:auto}nav a{padding:6px 10px;white-space:nowrap}}
 `;
 
@@ -1026,8 +1039,6 @@ function filters(lang: Lang, rows: Row[], filter: Filter, currency: string): str
     most((row) => Number(row.monthly)),
   );
   const price = Number(filter.price) || 0;
-  // Resetting the filters keeps the chosen view: the columns and the place of the catch list.
-  const view = { ...readFilter(new URLSearchParams()), hide: filter.hide, first: filter.first };
   return (
     `<div class="filters">` +
     chips(
@@ -1107,23 +1118,66 @@ function filters(lang: Lang, rows: Row[], filter: Filter, currency: string): str
       (value) => ({ price: value ? String(value) : "" }),
       filter,
     ) +
-    chips(
-      tx(lang, "Sort by"),
-      [
-        ["price", t(lang, "price"), { sort: "price", reverse: false }],
-        ["cores", t(lang, "cores"), { sort: "cores", reverse: false }],
-        ["memory", t(lang, "memory"), { sort: "memory", reverse: false }],
-        ["disk", t(lang, "disk"), { sort: "disk", reverse: false }],
-        ["name", t(lang, "name"), { sort: "name", reverse: false }],
-      ],
-      filter.sort,
-      filter,
-    ) +
     `<div class="pick-row"><span class="label"></span><div class="row" style="margin:0">` +
     switchLink(tx(lang, "Available now"), filter.orderable, { orderable: !filter.orderable }, filter) +
     switchLink(tx(lang, "Show outdated"), filter.deprecated, { deprecated: !filter.deprecated }, filter) +
-    (query(filter) !== query(view) ? `<a href="${to(view, {})}">${tx(lang, "Reset filters")}</a>` : "") +
     `</div></div></div>`
+  );
+}
+
+/** The filters in force, each a chip whose click clears it alone; then one link that clears them all. */
+function active(lang: Lang, rows: Row[], filter: Filter, currency: string): string {
+  const none = readFilter(new URLSearchParams());
+  const city = rows.find((row) => row.location === filter.location)?.city;
+  const on: [string, Partial<Filter>][] = [
+    ...(filter.arch
+      ? [[`${tx(lang, "Processor")}: ${esc(filter.arch)}`, { arch: "" }] as [string, Partial<Filter>]]
+      : []),
+    ...(filter.cpu
+      ? [
+          [`${tx(lang, "CPU")}: ${tx(lang, filter.cpu === "dedicated" ? "dedicated" : "shared")}`, { cpu: "" }] as [
+            string,
+            Partial<Filter>,
+          ],
+        ]
+      : []),
+    ...(filter.location
+      ? [[`${esc(filter.location)}${city ? ` · ${esc(city)}` : ""}`, { location: "" }] as [string, Partial<Filter>]]
+      : []),
+    ...(filter.cores
+      ? [[`${tx(lang, "Cores at least")} ${filter.cores}`, { cores: 0 }] as [string, Partial<Filter>]]
+      : []),
+    ...(filter.memory
+      ? [[`${tx(lang, "GB memory at least")} ${filter.memory}`, { memory: 0 }] as [string, Partial<Filter>]]
+      : []),
+    ...(filter.disk
+      ? [[`${tx(lang, "GB disk at least")} ${filter.disk}`, { disk: 0 }] as [string, Partial<Filter>]]
+      : []),
+    ...(filter.price
+      ? [
+          [
+            `${currency ? tx(lang, "Price at most, {currency}", { currency }) : tx(lang, "Price at most")} ${esc(filter.price)}`,
+            { price: "" },
+          ] as [string, Partial<Filter>],
+        ]
+      : []),
+    ...(filter.orderable ? [[tx(lang, "Available now"), { orderable: false }] as [string, Partial<Filter>]] : []),
+    ...(filter.deprecated ? [[tx(lang, "Show outdated"), { deprecated: false }] as [string, Partial<Filter>]] : []),
+  ];
+  if (!on.length) return "";
+  // Clearing every filter keeps the chosen view: the sort, the columns and the place of the catch list.
+  const view = { ...none, sort: filter.sort, reverse: filter.reverse, hide: filter.hide, first: filter.first };
+  const title = tx(lang, "Clear this filter");
+  return (
+    `<div class="row active" style="margin:10px 0">` +
+    on
+      .map(
+        ([label, change]) =>
+          `<a class="clear" href="${to(filter, change)}" title="${title}">${label} <span aria-hidden="true">✕</span></a>`,
+      )
+      .join("") +
+    (on.length > 1 ? `<a href="${to(view, {})}">${tx(lang, "Reset filters")}</a>` : "") +
+    `</div>`
   );
 }
 
@@ -1146,13 +1200,13 @@ function ownedCard(lang: Lang, owned: Owned[] | { say: Phrase[] }, currency: str
         `<tr><td><b class="mono">${esc(server.name)}</b></td><td class="mono">${esc(server.type)}</td>` +
         `<td><span class="mono">${esc(server.location)}</span>${server.city ? `<div class="small">${esc(server.city)}</div>` : ""}</td>` +
         `<td>${status(server.status)}</td><td class="mono">${esc(server.ipv4)}</td>` +
-        `<td class="num">${server.monthly ? money(server.monthly) : ""}</td><td class="num">${esc(server.created.slice(0, 10))}</td></tr>`,
+        `<td class="num">${server.monthly ? money(server.monthly) : ""}</td><td class="num c-created">${esc(server.created.slice(0, 10))}</td></tr>`,
     )
     .join("");
   return (
     `<section class="card">${head}<div class="scroll"><table><thead><tr><th>${tx(lang, "Name")}</th><th>${tx(lang, "Type")}</th>` +
     `<th>${tx(lang, "Location")}</th><th>${tx(lang, "State")}</th><th>IPv4</th><th>${tx(lang, "{currency} per month", { currency })}</th>` +
-    `<th>${tx(lang, "Created")}</th></tr></thead><tbody>${rows}</tbody></table></div></section>`
+    `<th class="c-created">${tx(lang, "Created")}</th></tr></thead><tbody>${rows}</tbody></table></div></section>`
   );
 }
 
@@ -1179,26 +1233,30 @@ function header(sort: Sort, label: string, filter: Filter): string {
   return `<th${order}><a href="${to(filter, { sort, reverse: on && !filter.reverse })}">${label}${arrow}</a></th>`;
 }
 
-/** Which columns are shown, where the catch list goes, and the button that empties it. */
-function viewBar(lang: Lang, filter: Filter, currency: string, listed: number, locked: boolean, back: string): string {
+/** Which columns are shown and where the catch list goes. */
+function viewBar(lang: Lang, filter: Filter, currency: string): string {
   const columns = COLUMNS.map((column) => {
     const shown = !filter.hide.includes(column);
     const hide = COLUMNS.filter((other) => (other === column ? shown : filter.hide.includes(other)));
     return switchLink(columnName(lang, column, currency), shown, { hide }, filter);
   }).join("");
-  const disabled = locked ? ` disabled title="${tx(lang, "Pause first")}"` : "";
-  const clear = listed
-    ? `<form method="post" action="/servers/clear" class="row" style="margin:0"><input type="hidden" name="back" value="${back}">` +
-      `<label class="tick small" style="margin:0"><input type="checkbox" name="confirm" value="yes" required${locked ? " disabled" : ""}>` +
-      `<span>${tx(lang, "Yes, empty the catch list")}</span></label>` +
-      `<button class="btn small danger"${disabled}>${tx(lang, "Clear selection")}</button></form>`
-    : "";
   return (
     `<div class="filters view"><div class="pick-row"><span class="label">${tx(lang, "Columns")}</span>` +
     `<div class="seg" role="group" aria-label="${tx(lang, "Columns")}">${columns}</div></div>` +
     `<div class="pick-row"><span class="label">${tx(lang, "Catch list")}</span><div class="row" style="margin:0">` +
     switchLink(tx(lang, "Selected first"), filter.first, { first: !filter.first }, filter) +
-    `${clear}</div></div></div>`
+    `</div></div></div>`
+  );
+}
+
+/** The button that empties the catch list, behind a confirmation. */
+function clearForm(lang: Lang, locked: boolean, back: string): string {
+  const disabled = locked ? ` disabled title="${tx(lang, "Pause first")}"` : "";
+  return (
+    `<form method="post" action="/servers/clear" class="row" style="margin:14px 0 0"><input type="hidden" name="back" value="${back}">` +
+    `<label class="tick small" style="margin:0"><input type="checkbox" name="confirm" value="yes" required${locked ? " disabled" : ""}>` +
+    `<span>${tx(lang, "Yes, empty the catch list")}</span></label>` +
+    `<button class="btn small danger"${disabled}>${tx(lang, "Clear selection")}</button></form>`
   );
 }
 
@@ -1244,28 +1302,30 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
       const watched = cap ? `<div class="small">${tx(lang, "on your list, limit {cap}", { cap })}</div>` : "";
       const count = have.get(row.type);
       const mine = count ? `<div class="small">${tx(lang, "you have {count}", { count })}</div>` : "";
+      // The column's name labels a number on a phone, where the rows are cards without a header.
+      const label = (column: Column): string => ` data-label="${columnName(lang, column, currency)}"`;
       const cells: Record<Column, string> = {
-        processor: `<td>${esc(row.architecture)} · ${tx(lang, row.cpu === "dedicated" ? "dedicated" : "shared")}</td>`,
-        cores: `<td class="num">${row.cores}</td>`,
+        processor: `<td class="c-processor">${esc(row.architecture)}<span class="cpu-kind"> · ${tx(lang, row.cpu === "dedicated" ? "dedicated" : "shared")}</span></td>`,
+        cores: `<td class="num"${label("cores")}>${row.cores}</td>`,
         memory: `<td class="num">${row.memory} GB</td>`,
         disk: `<td class="num">${row.disk} GB ${row.storage === "network" ? "ceph" : "NVMe"}</td>`,
-        traffic: `<td class="num">${row.traffic ? `${row.traffic} TB` : ""}</td>`,
+        traffic: `<td class="num c-traffic">${row.traffic ? `${row.traffic} TB` : ""}</td>`,
         location: `<td><span class="mono">${esc(row.location)}</span>${row.city ? `<div class="small">${esc(row.city)}, ${esc(row.country)}</div>` : ""}</td>`,
         price: `<td class="num"><b>${money(row.monthly)}</b><div class="small">${esc(row.hourly.replace(/(\.\d{4})\d+$/, "$1"))} / h</div></td>`,
         now: `<td>${state}</td>`,
       };
       return (
-        `<tr${cap ? ' class="watched"' : ""}><td><b class="mono">${esc(row.type)}</b>${watched}${mine}</td>` +
-        `${columns.map((column) => cells[column]).join("")}<td>${toggle(row)}</td></tr>`
+        `<tr${cap ? ' class="watched"' : ""}><td class="lead"><b class="mono">${esc(row.type)}</b>${watched}${mine}</td>` +
+        `<td class="act">${toggle(row)}</td>${columns.map((column) => cells[column]).join("")}</tr>`
       );
     })
     .join("");
   const heads =
     header("name", tx(lang, "Type"), filter) +
-    columns.map((column) => header(column, columnName(lang, column, currency), filter)).join("") +
-    header("list", tx(lang, "Catch list"), filter);
+    header("list", tx(lang, "Catch list"), filter) +
+    columns.map((column) => header(column, columnName(lang, column, currency), filter)).join("");
   const list = shown.length
-    ? `<div class="scroll"><table><thead><tr>${heads}</tr></thead><tbody>${body}</tbody></table></div>`
+    ? `<div class="scroll"><table class="cards"><thead><tr>${heads}</tr></thead><tbody>${body}</tbody></table></div>`
     : `<p class="hint">${tx(lang, "Nothing matches these filters.")}</p>`;
   const lockedNote = locked
     ? `<p class="small">${tx(lang, "The catch list can be changed once the catcher is paused.")}</p>`
@@ -1275,9 +1335,12 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
     head +
       banner(lang, notice) +
       ownedCard(lang, owned, currency) +
-      `<section class="card"><h2>${tx(lang, "What Hetzner offers")}</h2>${filters(lang, rows, filter, currency)}</section>` +
-      `<script>${SLIDER_SCRIPT}</script>` +
-      `<section class="card"><p class="small">${tx(lang, "{shown} of {all} offers. Prices are net, without VAT and without the Primary IPv4.", { shown: shown.length, all: rows.length })}</p>${viewBar(lang, filter, currency, wanted.length, locked, back)}${lockedNote}${list}</section>`,
+      `<section class="card"><h2>${tx(lang, "What Hetzner offers")}</h2>` +
+      `<p class="small">${tx(lang, "{shown} of {all} offers. Prices are net, without VAT and without the Primary IPv4.", { shown: shown.length, all: rows.length })} ${tx(lang, "A click on a column heading sorts by it; a second click turns it over.")}</p>` +
+      active(lang, rows, filter, currency) +
+      `<details class="panel"><summary>${tx(lang, "Filters and columns")}</summary>${filters(lang, rows, filter, currency)}${viewBar(lang, filter, currency)}</details>` +
+      `${lockedNote}${list}${wanted.length ? clearForm(lang, locked, back) : ""}</section>` +
+      `<script>${SLIDER_SCRIPT}</script>`,
   );
 }
 

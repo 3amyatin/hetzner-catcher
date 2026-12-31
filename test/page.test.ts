@@ -360,13 +360,21 @@ suite("the server list", () => {
   it("marks the catch list and offers to add or remove a type", () => {
     const page = list({}, "?arch=x86");
     expect(page).toContain(
-      '<tr class="watched"><td><b class="mono">cx23</b><div class="small">on your list, limit 5.00</div>',
+      '<tr class="watched"><td class="lead"><b class="mono">cx23</b><div class="small">on your list, limit 5.00</div>',
+    );
+    // The button comes right after the type, so that a narrow screen never cuts it off.
+    expect(page).toMatch(
+      /<td class="lead"><b class="mono">ccx13<\/b><\/td><td class="act"><form method="post" action="\/servers\/add">/,
+    );
+    expect(page).toContain(
+      '<th><a href="/servers?arch=x86&#38;sort=name">Type</a></th><th><a href="/servers?arch=x86&#38;sort=list">Catch list</a></th>',
     );
     expect(page).toContain('action="/servers/remove"><input type="hidden" name="type" value="cx23">');
     expect(page).toContain('action="/servers/add"><input type="hidden" name="type" value="ccx13">');
     expect(page).toContain('<input type="hidden" name="back" value="?arch=x86">');
     expect(page).toContain("Falkenstein, DE");
-    expect(page).toContain("x86 · dedicated");
+    expect(page).toContain('x86<span class="cpu-kind"> · dedicated</span>');
+    expect(page).toContain('<td class="num" data-label="Cores">2</td>');
     expect(list()).toContain("160 GB ceph");
     expect(page).toContain("4 of 6 offers.");
     expect(page).not.toContain(" disabled title");
@@ -418,9 +426,67 @@ suite("the server list", () => {
       '<th aria-sort="descending"><a href="/servers?arch=x86&#38;sort=cores&#38;reverse=on">Cores <span',
     );
     expect(list({}, "?sort=cores&reverse=on")).toContain('<th aria-sort="ascending"><a href="/servers?sort=cores">');
-    // A chip of "Sort by" starts in its own direction.
-    expect(cores).toContain('<a href="/servers?arch=x86&#38;sort=name">name</a>');
-    expect(list({}, "?sort=name&reverse=on")).toContain('<a href="/servers?sort=name" class="on" aria-current="true">');
+    // Headers are the only way to sort.
+    expect(fresh).not.toContain("Sort by");
+    expect(fresh).toContain("A click on a column heading sorts by it; a second click turns it over.");
+  });
+
+  it("folds the filters into a panel and shows each filter in force as a chip that clears it", () => {
+    const fresh = list();
+    expect(fresh).toContain('<details class="panel"><summary>Filters and columns</summary><div class="filters">');
+    expect(fresh).not.toContain('class="clear"');
+    const page = list(
+      {},
+      "?arch=x86&cpu=dedicated&location=fsn1&cores=4&memory=8&disk=80&price=10&orderable=on&deprecated=on&sort=name&hide=traffic",
+    );
+    for (const [label, rest] of [
+      [
+        "Processor: x86",
+        "cpu=dedicated&#38;location=fsn1&#38;cores=4&#38;memory=8&#38;disk=80&#38;price=10&#38;orderable=on&#38;deprecated=on",
+      ],
+      [
+        "CPU: dedicated",
+        "arch=x86&#38;location=fsn1&#38;cores=4&#38;memory=8&#38;disk=80&#38;price=10&#38;orderable=on&#38;deprecated=on",
+      ],
+      [
+        "fsn1 · Falkenstein",
+        "arch=x86&#38;cpu=dedicated&#38;cores=4&#38;memory=8&#38;disk=80&#38;price=10&#38;orderable=on&#38;deprecated=on",
+      ],
+      [
+        "Cores at least 4",
+        "arch=x86&#38;cpu=dedicated&#38;location=fsn1&#38;memory=8&#38;disk=80&#38;price=10&#38;orderable=on&#38;deprecated=on",
+      ],
+      [
+        "GB memory at least 8",
+        "arch=x86&#38;cpu=dedicated&#38;location=fsn1&#38;cores=4&#38;disk=80&#38;price=10&#38;orderable=on&#38;deprecated=on",
+      ],
+      [
+        "GB disk at least 80",
+        "arch=x86&#38;cpu=dedicated&#38;location=fsn1&#38;cores=4&#38;memory=8&#38;price=10&#38;orderable=on&#38;deprecated=on",
+      ],
+      [
+        "Price at most, EUR 10",
+        "arch=x86&#38;cpu=dedicated&#38;location=fsn1&#38;cores=4&#38;memory=8&#38;disk=80&#38;orderable=on&#38;deprecated=on",
+      ],
+      [
+        "Available now",
+        "arch=x86&#38;cpu=dedicated&#38;location=fsn1&#38;cores=4&#38;memory=8&#38;disk=80&#38;price=10&#38;deprecated=on",
+      ],
+      [
+        "Show outdated",
+        "arch=x86&#38;cpu=dedicated&#38;location=fsn1&#38;cores=4&#38;memory=8&#38;disk=80&#38;price=10&#38;orderable=on",
+      ],
+    ]) {
+      expect(page).toContain(
+        `<a class="clear" href="/servers?${rest}&#38;sort=name&#38;hide=traffic" title="Clear this filter">${label} <span aria-hidden="true">✕</span></a>`,
+      );
+    }
+    // Clearing them all keeps the sort and the columns.
+    expect(page).toContain('<a href="/servers?sort=name&#38;hide=traffic">Reset filters</a>');
+    const one = list({}, "?arch=arm");
+    expect(one).toContain(">Processor: arm <");
+    expect(one).not.toContain("Reset filters");
+    expect(list({ currency: "" }, "?price=10")).toContain(">Price at most 10 <");
   });
 
   it("shows the chosen columns, and keeps the choice in every link", () => {
@@ -438,16 +504,16 @@ suite("the server list", () => {
     expect(page).toContain(
       'href="/servers?hide=processor&#38;hide=traffic&#38;first=off" class="on" aria-current="true">any</a>',
     );
-    // Nothing is filtered, so there is nothing to reset; with a filter the view survives the reset.
+    // Nothing is filtered, so there is nothing to reset; with filters the view survives the reset.
     expect(page).not.toContain("Reset filters");
-    expect(list({}, "?arch=arm&hide=traffic&first=off")).toContain(
+    expect(list({}, "?arch=arm&cores=4&hide=traffic&first=off")).toContain(
       '<a href="/servers?hide=traffic&#38;first=off">Reset filters</a>',
     );
   });
 
   it("offers to empty the catch list only when it has something, and not while watching", () => {
     expect(list({}, "?arch=x86")).toContain(
-      '<form method="post" action="/servers/clear" class="row" style="margin:0"><input type="hidden" name="back" value="?arch=x86">',
+      '<form method="post" action="/servers/clear" class="row" style="margin:14px 0 0"><input type="hidden" name="back" value="?arch=x86">',
     );
     expect(list()).toContain('name="confirm" value="yes" required><span>Yes, empty the catch list</span>');
     expect(list({ wanted: [] })).not.toContain('action="/servers/clear"');

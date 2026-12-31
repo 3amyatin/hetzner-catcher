@@ -562,14 +562,18 @@ suite("deleting and changing", () => {
   it("deletes every setting on request", async () => {
     await seed();
     await catcher().preflight();
-    const shown = await page("/setup/delete", {});
+    expect(await page("/")).toContain('action="/setup/delete"');
+    const unticked = await page("/setup/delete", {});
+    expect(unticked).toContain("Tick the box to confirm.");
+    expect((await storage()).settings).toBeDefined();
+    const shown = await page("/setup/delete", { confirm: "yes" });
     expect(shown).toContain("Settings deleted, the Hetzner token included.");
     expect(shown).toContain("Set up what to buy");
     const stored = await storage();
     expect(stored.settings).toBeUndefined();
     expect(stored.state?.report).toBeUndefined();
     expect(JSON.stringify(stored.events)).toContain("settings deleted");
-    expect(await page("/setup/delete", {})).toContain("There are no settings to delete.");
+    expect(await page("/setup/delete", { confirm: "yes" })).toContain("There are no settings to delete.");
   });
 
   it("forgets what was checked against the old settings", async () => {
@@ -642,7 +646,7 @@ suite("every page of the setup", () => {
       await call("/setup", { cookie }),
       await call("/setup/token", { cookie }),
       await call("/setup", { cookie, form: FORM }),
-      await call("/setup/delete", { cookie, form: {} }),
+      await call("/setup/delete", { cookie, form: { confirm: "yes" } }),
       await call("/setup", { cookie }),
     ];
     await catcher().rehearse();
@@ -890,11 +894,11 @@ suite("the wizard, one step per page", () => {
     expect(shown).toContain('<h1 class="step-title">Notifications</h1>');
     expect(shown).toContain("Recommended");
     const channel = { notify: "telegram", telegram_bot_token: "bot-secret", telegram_chat_id: "42" };
-    expect(await go("/setup/notify", { ...channel, go: "next" })).toBe("/setup/step/6");
+    expect(await go("/setup/notify", { ...channel, go: "next" })).toBe("/?saved=notify&sent=telegram");
     expect(fake.messages).toEqual(["hetzner-catcher: test message. Notifications arrive here from now on."]);
 
-    // The last item still to be done leads home, which offers the test. The settings were complete
-    // since the channel was saved, so the channel in force is told of the change, and home says so.
+    // Checks and reports are optional and stay one click from home. The settings were complete since
+    // the channel was saved, so the channel in force is told of the change, and home says so.
     shown = await page("/setup/step/6", { interval: "15", daily_report: "on", server_details: "on", go: "next" });
     expect(shown).toContain("Saved. The telegram channel that was in force was told.");
     const settings = await stored();
@@ -926,7 +930,7 @@ suite("the wizard, one step per page", () => {
   it("leads to the first step that is not done, and refuses what it does not know", async () => {
     await seed();
     expect(await go("/setup/steps", undefined as never)).toBe("/");
-    await call("/setup/delete", { cookie, form: {} });
+    await call("/setup/delete", { cookie, form: { confirm: "yes" } });
     await page("/setup/token", { token: "hetzner-secret" });
     expect((await call("/setup/steps", { cookie })).headers.get("Location")).toBe("/setup/step/2");
     expect((await call("/setup/step/5", { cookie })).status).toBe(404);
@@ -946,7 +950,7 @@ suite("the wizard, one step per page", () => {
       expect(response.headers.get("Location")).toBe("/");
     }
     expect((await call("/setup/step/7", { cookie, form: {} })).status).toBe(404);
-    await call("/setup/delete", { cookie, form: {} });
+    await call("/setup/delete", { cookie, form: { confirm: "yes" } });
     expect(await page("/")).toContain("Complete the items above first.");
   });
 });

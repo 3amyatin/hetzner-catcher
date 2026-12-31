@@ -2,7 +2,16 @@ import { expect, it, describe as suite } from "vitest";
 import { type Offer, type Result, show } from "../src/catcher";
 import { fill, type Lang, pick, t, table } from "../src/i18n";
 import type { Run, Servers, State, View } from "../src/object";
-import { applyFilter, historyPage, readFilter, SLIDER_HASH, SLIDER_SCRIPT, serversPage, statusPage } from "../src/page";
+import {
+  afterSave,
+  applyFilter,
+  historyPage,
+  readFilter,
+  SLIDER_HASH,
+  SLIDER_SCRIPT,
+  serversPage,
+  statusPage,
+} from "../src/page";
 import { nextName, offers, type Row, SECRETS } from "../src/wizard";
 import { LOCATIONS, PLACES, serverType } from "./fake-cloud";
 import { CONFIG, SETTINGS } from "./helpers";
@@ -56,6 +65,22 @@ const result: Result = {
 };
 
 suite("the status page", () => {
+  it("leads a save to the next open item, home when none is, and always home while watching", () => {
+    const { NAME: _, ...values } = STORED.values;
+    const view = (phase: State["phase"]): View => ({
+      state: { phase, run: 1, polls: 0 },
+      events: [],
+      purchases: [],
+      alarmAt: null,
+      now: NOW,
+      settings: VALID,
+      stored: { values, secrets: STORED.secrets },
+    });
+    expect(afterSave(view("armed"), "notify", "&sent=ntfy")).toBe("/?saved=notify&sent=ntfy");
+    expect(afterSave(view("idle"), "notify")).toBe("/setup/step/4");
+    expect(afterSave({ ...view("idle"), stored: STORED }, "notify")).toBe("/?saved=notify");
+  });
+
   it("shows every kind of chip, and an offer above the limit", () => {
     const picture = [
       offer("cx43", "nbg1", true, "15.99"),

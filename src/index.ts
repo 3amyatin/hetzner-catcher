@@ -128,7 +128,11 @@ async function setup(
     return redirect({}, ITEMS.find((item) => item.id === first)?.href ?? "/");
   }
   if (post && path === "/setup/delete") {
-    const answer = await catcher.deleteSettings();
+    const confirmed = (await request.formData()).get("confirm") === "yes";
+    const message = "Tick the box to confirm.";
+    const answer: Answer = confirmed
+      ? await catcher.deleteSettings()
+      : { ok: false, message, say: [{ text: message }] };
     return html(200, statusPage(lang, await catcher.view(), answer));
   }
   const saved = view.settings.present;

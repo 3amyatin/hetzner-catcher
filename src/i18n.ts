@@ -800,10 +800,6 @@ const TEXTS = {
     de: "Der Catcher hat noch keinen Server gekauft.",
     ru: "Catcher ещё не купил ни одного сервера.",
   },
-  "Not chosen yet: the defaults are used until you save them once.": {
-    de: "Noch nicht gewählt: bis du einmal speicherst, gelten die Vorgaben.",
-    ru: "Ещё не выбрано: пока вы не сохраните, действуют значения по умолчанию.",
-  },
   "Not started. Start watching at the top of this page once the test passed.": {
     de: "Nicht gestartet. Starte die Beobachtung oben auf dieser Seite, sobald der Test bestanden ist.",
     ru: "Не запущено. Запустите слежение вверху этой страницы, когда тест пройдёт.",
@@ -921,6 +917,10 @@ const TEXTS = {
     ru: "{type} в списке ловли, до {cap} {currency} в месяц. Лимит меняется в разделе «Что ловить».",
   },
   "Wait until the order is done": { de: "Warte, bis die Bestellung fertig ist", ru: "Дождитесь окончания заказа" },
+  "I understand: every saved setting is deleted, the Hetzner token included.": {
+    de: "Ich verstehe: Alle gespeicherten Einstellungen werden gelöscht, auch der Hetzner-Token.",
+    ru: "Понимаю: все сохранённые настройки будут удалены, включая токен Hetzner.",
+  },
 } satisfies Record<string, { de: string; ru: string }>;
 
 export type Key = keyof typeof TEXTS;

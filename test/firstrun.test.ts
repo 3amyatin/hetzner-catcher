@@ -106,11 +106,10 @@ it("walks the first run from an empty catcher to the start, only through the lin
   expect(at).toBe("/setup/notify");
   [at, page] = await submit(page, "/setup/notify", [["notify", "none"]], save);
 
-  expect(at).toBe("/setup/step/6");
-  [at, page] = await submit(page, "/setup/step/6", [], save);
-
-  expect(at).toBe("/?saved=checks");
-  expect(page).toContain("Checks and reports are saved.");
+  // Checks and reports need nothing: their defaults apply, so the first run ends here.
+  expect(at).toBe("/?saved=notify");
+  expect(page).toContain("The notifications are saved.");
+  expect(page).toContain("every 15 s; daily report at 08:00 UTC");
   expect(page).toContain("Ready to start watching");
   expect(page).not.toMatch(/class="btn small main" href=/);
   [at, page] = await submit(page, "/preflight");

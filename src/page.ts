@@ -1,4 +1,4 @@
-import { money, type Result, type Shown } from "./catcher";
+import { DEFAULT_INTERVAL, DEFAULT_REPORT_TIME, money, type Result, type Shown } from "./catcher";
 import { type Key, LANGS, type Lang, type Phrase, t } from "./i18n";
 import { type Answer, type Owned, type Run, running, type Servers, type Setup, type View } from "./object";
 import {
@@ -366,8 +366,8 @@ export function progress(values: Record<string, string>, secrets: string[], view
     values.LOCATIONS !== undefined,
     values.NAME !== undefined && values.IMAGE !== undefined && values.SSH_KEYS !== undefined,
     values.NOTIFY !== undefined,
-    // Nothing of this item is required; its editor proposes 15 seconds, so a saved interval marks it.
-    values.INTERVAL !== undefined,
+    // Nothing of this item is required: until it is saved the defaults apply, so it is never open.
+    true,
     // A new token is a new test: the passed one was for the token deleted after the purchase.
     secrets.includes("HCLOUD_TOKEN") && Boolean(report && report.title === "Preflight" && report.passed),
     view.state.phase === "armed",
@@ -385,18 +385,19 @@ function problems(view: View): { said: Key[]; wrong: boolean }[] {
   const errors = view.settings.present ? view.settings.errors : [];
   return ITEMS.map((item, index) => {
     const said = explain(errors, [...item.settings]);
-    return done[index] || said.length ? { said, wrong: said.length > 0 } : { said: [MISSING[item.id]], wrong: false };
+    return done[index] || said.length
+      ? { said, wrong: said.length > 0 }
+      : { said: [MISSING[item.id as keyof typeof MISSING]], wrong: false };
   });
 }
 
 /** What an item says before it was saved once. */
-const MISSING: Record<Item, Key> = {
+const MISSING: Record<Exclude<Item, "checks">, Key> = {
   token: "Enter the API token of your Hetzner project.",
   types: "Choose at least one server type.",
   locations: "Choose at least one location.",
   server: "Choose a name, a system and SSH keys for the new server.",
   notify: "Choose how you are told.",
-  checks: "Not chosen yet: the defaults are used until you save them once.",
 };
 
 /** The editors still to be done, in order: the first-run path goes through them. */
@@ -408,7 +409,8 @@ export function open(view: View): Item[] {
 
 /** Where an editor leads after a save: the next item still to be done, else home with a notice. */
 export function afterSave(view: View, saved: Item, extra = ""): string {
-  const next = open(view)[0];
+  // While the catcher watches only the notifications can be saved: every other editor is locked.
+  const next = running(view.state) ? undefined : open(view)[0];
   return next ? (ITEMS.find((item) => item.id === next) as (typeof ITEMS)[number]).href : `/?saved=${saved}${extra}`;
 }
 
@@ -473,15 +475,14 @@ function summary(lang: Lang, id: Item, values: Record<string, string>, secrets: 
     if (channel === "none") return tx(lang, "Not at all");
     return esc(PRODUCTS[channel] ?? channel);
   }
-  if (values.INTERVAL === undefined) return "";
   const report =
     values.DAILY_REPORT === "off"
       ? t(lang, "no daily report")
       : t(lang, "daily report at {time} {zone}", {
-          time: values.REPORT_TIME ?? "08:00",
+          time: values.REPORT_TIME ?? DEFAULT_REPORT_TIME,
           zone: values.TIME_ZONE ?? "UTC",
         });
-  return esc(`${t(lang, "every {n} s", { n: values.INTERVAL })}; ${report}`);
+  return esc(`${t(lang, "every {n} s", { n: values.INTERVAL ?? String(DEFAULT_INTERVAL) })}; ${report}`);
 }
 
 /** The checklist: every item with its state, what it holds or what is missing, and its editor. */
@@ -538,7 +539,18 @@ function checklist(lang: Lang, view: View): string {
       : tx(lang, "Not started. Start watching at the top of this page once the test passed.");
   items.push(row(tested ? "done" : "", tested ? "✓" : "7", "Test", testLine, testAct));
   items.push(row(watching ? "done" : "", watching ? "✓" : "8", "Watching", watchLine, ""));
-  return `<section class="card"><h2>${tx(lang, "Your catcher")}</h2><ol class="check">${items.join("")}</ol></section>`;
+  // Deleting is rare and cannot be undone: last in the list, behind a box to tick.
+  const remove =
+    view.settings.present && !live
+      ? action(
+          lang,
+          "/setup/delete",
+          "Delete settings",
+          "danger small",
+          "I understand: every saved setting is deleted, the Hetzner token included.",
+        )
+      : "";
+  return `<section class="card"><h2>${tx(lang, "Your catcher")}</h2><ol class="check">${items.join("")}</ol>${remove}</section>`;
 }
 
 /** The phase in one word, a sentence and the one thing to do now. */

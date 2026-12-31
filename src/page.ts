@@ -1650,7 +1650,13 @@ function moreFields(lang: Lang, setup: FormSetup): string {
   // The browser's zone is proposed only until this item was saved once: afterwards no stored zone means UTC.
   const chosen = values.TIME_ZONE ?? (values.INTERVAL === undefined && zone ? zone : "");
   const zones = [
-    ...new Set([zone, values.TIME_ZONE, ...split(values.LOCATIONS).map((name) => ZONES[name])].filter(Boolean)),
+    ...new Set(
+      [
+        zone,
+        values.TIME_ZONE,
+        ...split(values.LOCATIONS).map((name) => (Object.hasOwn(ZONES, name) ? ZONES[name] : undefined)),
+      ].filter(Boolean),
+    ),
   ] as string[];
   const label = (name: string): string =>
     name === zone ? tx(lang, "{zone}, your browser", { zone: name }) : esc(name);

@@ -328,6 +328,86 @@ suite("the server list", () => {
     expect(list({}, "?cores=99")).toContain("Nothing matches these filters.");
   });
 
+  const names = (query: string, listed: string[] = []): string[] =>
+    applyFilter(rows, readFilter(new URLSearchParams(query)), new Set(listed)).map(
+      (row) => `${row.type}@${row.location}`,
+    );
+
+  it("sorts by every column, and the other way round with reverse", () => {
+    const types = (query: string): string[] => [...new Set(names(query).map((name) => name.split("@")[0] as string))];
+    expect(types("sort=name")).toEqual(["cax31", "ccx13", "cx23"]);
+    expect(types("sort=name&reverse=on")).toEqual(["cx23", "ccx13", "cax31"]);
+    expect(types("sort=processor")).toEqual(["cax31", "ccx13", "cx23"]);
+    expect(types("sort=processor&reverse=on")).toEqual(["cx23", "ccx13", "cax31"]);
+    expect(types("sort=cores&reverse=on").at(-1)).toBe("cax31");
+    expect(types("sort=traffic")).toEqual(["cax31", "ccx13", "cx23"]);
+    expect(names("sort=location")[0]).toBe("ccx13@fsn1");
+    expect(names("sort=location&reverse=on")[0]).toBe("cx23@nbg1");
+    expect(names("sort=price&reverse=on")[0]).toBe("cax31@hel1");
+    expect(names("sort=now")).toEqual(["cax31@hel1", "cx23@nbg1", "ccx13@fsn1", "cx23@fsn1", "cx23@hel1"]);
+    expect(names("sort=now&deprecated=on").indexOf("cx22@nbg1")).toBe(5);
+    expect(names("sort=list", ["ccx13"])[0]).toBe("ccx13@fsn1");
+    expect(names("sort=list&reverse=on&first=off", ["ccx13"]).at(-1)).toBe("ccx13@fsn1");
+  });
+
+  it("keeps the catch list above the rest whatever the sort, until that is turned off", () => {
+    expect(names("", ["cax31"])[0]).toBe("cax31@hel1");
+    expect(names("sort=name&reverse=on", ["cax31"])[0]).toBe("cax31@hel1");
+    expect(names("first=off", ["cax31"]).at(-1)).toBe("cax31@hel1");
+    expect(names("arch=x86", ["cax31"])).not.toContain("cax31@hel1");
+  });
+
+  it("sorts with a click on a header and reverses with the next one", () => {
+    const fresh = list();
+    expect(fresh).toContain(
+      '<th aria-sort="ascending"><a href="/servers?reverse=on">EUR per month <span aria-hidden="true">▲</span></a></th>',
+    );
+    expect(fresh).toContain('<th><a href="/servers?sort=name">Type</a></th>');
+    expect(fresh).toContain('<th><a href="/servers?sort=list">Catch list</a></th>');
+    expect(list({}, "?reverse=on")).toContain('<th aria-sort="descending"><a href="/servers">EUR per month');
+    const cores = list({}, "?sort=cores&arch=x86");
+    expect(cores).toContain(
+      '<th aria-sort="descending"><a href="/servers?arch=x86&#38;sort=cores&#38;reverse=on">Cores <span',
+    );
+    expect(list({}, "?sort=cores&reverse=on")).toContain('<th aria-sort="ascending"><a href="/servers?sort=cores">');
+    // A chip of "Sort by" starts in its own direction.
+    expect(cores).toContain('<a href="/servers?arch=x86&#38;sort=name">name</a>');
+    expect(list({}, "?sort=name&reverse=on")).toContain('<a href="/servers?sort=name" class="on" aria-current="true">');
+  });
+
+  it("shows the chosen columns, and keeps the choice in every link", () => {
+    const all = list();
+    expect(all).toContain('<a class="switch on" href="/servers?hide=traffic" role="switch" aria-checked="true">');
+    expect(all).toContain("20 TB");
+    const page = list({}, "?hide=traffic&hide=processor&hide=nonsense&first=off");
+    expect(page).not.toContain("20 TB");
+    expect(page).not.toContain("x86 · dedicated");
+    expect(page).not.toContain(">Traffic <");
+    expect(page).not.toContain("sort=traffic&#38;hide");
+    expect(page).toContain(
+      '<a class="switch" href="/servers?hide=processor&#38;first=off" role="switch" aria-checked="false">Traffic</a>',
+    );
+    expect(page).toContain(
+      'href="/servers?hide=processor&#38;hide=traffic&#38;first=off" class="on" aria-current="true">any</a>',
+    );
+    // Nothing is filtered, so there is nothing to reset; with a filter the view survives the reset.
+    expect(page).not.toContain("Reset filters");
+    expect(list({}, "?arch=arm&hide=traffic&first=off")).toContain(
+      '<a href="/servers?hide=traffic&#38;first=off">Reset filters</a>',
+    );
+  });
+
+  it("offers to empty the catch list only when it has something, and not while watching", () => {
+    expect(list({}, "?arch=x86")).toContain(
+      '<form method="post" action="/servers/clear" class="row" style="margin:0"><input type="hidden" name="back" value="?arch=x86">',
+    );
+    expect(list()).toContain('name="confirm" value="yes" required><span>Yes, empty the catch list</span>');
+    expect(list({ wanted: [] })).not.toContain('action="/servers/clear"');
+    const locked = list({ locked: true });
+    expect(locked).toContain('name="confirm" value="yes" required disabled>');
+    expect(locked).toContain('<button class="btn small danger" disabled title="Pause first">Clear selection</button>');
+  });
+
   it("draws every slider as a range over its step links, with the one script the policy admits", async () => {
     const page = list({}, "?cores=4&price=10");
     expect(page).toContain(

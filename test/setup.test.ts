@@ -726,6 +726,34 @@ suite("the server list and the catch list", () => {
     expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cax31=21.00");
   });
 
+  it("empties the catch list after a confirmation, keeps the view, and lets a type be added again", async () => {
+    await seed();
+    fake.types.set("cx23", serverType("cx23", "x86", "4.49", ["nbg1"]));
+    let shown = await page("/servers/clear", { back: "?hide=traffic" });
+    expect(shown).toContain("Tick the box to confirm.");
+    expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cx43=16.00,cax31=21.00");
+
+    fake.messages = [];
+    shown = await page("/servers/clear", { confirm: "yes", back: "?hide=traffic" });
+    expect(shown).toContain("The catch list is empty now.");
+    expect(shown).toContain("The telegram channel that was in force was told.");
+    expect(shown).toContain('<a class="switch" href="/servers" role="switch" aria-checked="false">Traffic</a>');
+    expect(shown).not.toContain('action="/servers/clear"');
+    expect((await storage()).settings).not.toHaveProperty("HETZNER_CATCHER_TYPES");
+    expect(await catcher().arm()).toMatchObject({ ok: false });
+    expect(await catcher().clearCatchList()).toMatchObject({ message: "The catch list is already empty." });
+
+    expect(await catcher().catchList("cx23", true)).toMatchObject({ ok: true });
+    expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cx23=4.49");
+  });
+
+  it("does not empty the catch list while the catcher watches", async () => {
+    await seed();
+    await catcher().arm();
+    expect(await page("/servers/clear", { confirm: "yes" })).toContain("Pause first");
+    expect((await storage()).settings?.HETZNER_CATCHER_TYPES).toBe("cx43=16.00,cax31=21.00");
+  });
+
   it("counts the checks of the running search in the history", async () => {
     await seed();
     await catcher().arm();

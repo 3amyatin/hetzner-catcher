@@ -74,6 +74,7 @@ const TEXTS = {
     ru: "По-настоящему покупает самый дешёвый подходящий сервер и сразу удаляет его, чтобы доказать, что покупка работает.",
   },
   CPU: { de: "CPU", ru: "CPU" },
+  "Catch list": { de: "Beobachtungsliste", ru: "В списке" },
   "Change limit": { de: "Limit ändern", ru: "Изменить лимит" },
   "Change the Hetzner token": { de: "Hetzner-Token ändern", ru: "Сменить токен Hetzner" },
   "Change the notifications": { de: "Benachrichtigungen ändern", ru: "Изменить уведомления" },
@@ -98,6 +99,7 @@ const TEXTS = {
       ru: "Выберите нужные типы серверов в нужном порядке: 1 пробуется первым. Лимит — максимум, который вы платите в месяц, без НДС, в {currency}; сначала он равен сегодняшней цене.",
     },
   "Clear result": { de: "Ergebnis zurücksetzen", ru: "Сбросить результат" },
+  "Clear selection": { de: "Auswahl leeren", ru: "Очистить выбор" },
   "Cleared. Ready for the next search.": {
     de: "Zurückgesetzt. Bereit für die nächste Suche.",
     ru: "Сброшено. Можно начинать новый поиск.",
@@ -111,6 +113,7 @@ const TEXTS = {
     ru: "API-токен Cloudflare с правом Email Sending: Edit",
   },
   "Cloudflare account id": { de: "Cloudflare-Konto-ID", ru: "ID аккаунта Cloudflare" },
+  Columns: { de: "Spalten", ru: "Колонки" },
   "Compare all servers and prices": { de: "Alle Server und Preise vergleichen", ru: "Сравнить все серверы и цены" },
   "Compare all servers, with filters": {
     de: "Alle Server vergleichen, mit Filtern",
@@ -399,6 +402,7 @@ const TEXTS = {
     de: "Sicherheit, dann API-Tokens, dann API-Token generieren, mit der Berechtigung Lesen & Schreiben.",
     ru: "Security, затем API Tokens, затем Generate API Token, с правами Read & Write.",
   },
+  "Selected first": { de: "Ausgewählte zuerst", ru: "Сначала выбранные" },
   "Send your bot any message first. This saves the form.": {
     de: "Schick deinem Bot zuerst irgendeine Nachricht. Das speichert das Formular.",
     ru: "Сначала напишите боту что угодно. Это сохраняет форму.",
@@ -472,6 +476,11 @@ const TEXTS = {
   "The catch list can be changed once the catcher is paused.": {
     de: "Die Beobachtungsliste lässt sich ändern, sobald pausiert ist.",
     ru: "Список можно менять, когда слежение на паузе.",
+  },
+  "The catch list is already empty.": { de: "Die Beobachtungsliste ist schon leer.", ru: "Список уже пуст." },
+  "The catch list is empty now. Add a type before you start watching.": {
+    de: "Die Beobachtungsliste ist jetzt leer. Füge einen Typ hinzu, bevor du die Beobachtung startest.",
+    ru: "Список теперь пуст. Добавьте тип, прежде чем начинать слежение.",
   },
   "The catcher buys in the first location of this list that has a wanted type in stock. More locations give more chances; put the ones you like best on top.":
     {
@@ -614,6 +623,7 @@ const TEXTS = {
     de: "Setze das Häkchen, um eine Aktion zu bestätigen, die Geld kostet.",
     ru: "Поставьте галочку, чтобы подтвердить действие, которое стоит денег.",
   },
+  "Tick the box to confirm.": { de: "Setze das Häkchen zur Bestätigung.", ru: "Поставьте галочку для подтверждения." },
   "Time of the daily report": { de: "Uhrzeit des täglichen Berichts", ru: "Время ежедневного отчёта" },
   "Token of your bot": { de: "Token deines Bots", ru: "Токен вашего бота" },
   Took: { de: "Dauer", ru: "Длилось" },
@@ -649,6 +659,7 @@ const TEXTS = {
   "What you are waiting for": { de: "Worauf du wartest", ru: "Чего вы ждёте" },
   Where: { de: "Wo", ru: "Где" },
   "Where Hetzner's locations are": { de: "Wo Hetzners Standorte sind", ru: "Где находятся локации Hetzner" },
+  "Yes, empty the catch list": { de: "Ja, Beobachtungsliste leeren", ru: "Да, очистить список" },
   "Your address": { de: "Deine Adresse", ru: "Ваш адрес" },
   "Your earlier choices are kept. Only the token is asked for again, because it is deleted after every purchase.": {
     de: "Deine frühere Auswahl bleibt erhalten. Nur der Token wird neu verlangt, weil er nach jedem Kauf gelöscht wird.",

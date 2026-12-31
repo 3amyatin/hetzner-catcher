@@ -797,6 +797,17 @@ export class Catcher extends DurableObject<Env> {
     return this.#writeTypes(record, next, type, false);
   }
 
+  /** Take every type off the catch list. Until one is added again the settings are not complete. */
+  async clearCatchList(): Promise<Answer> {
+    if (running(this.#state())) return refuse(LOCKED);
+    const record = this.#record();
+    if (!record?.[TYPES]) return refuse("The catch list is already empty.");
+    const next: Settings = { ...record };
+    delete next[TYPES];
+    const told = await this.#store(next, this.#config());
+    return answer(true, phrase("The catch list is empty now. Add a type before you start watching."), ...told);
+  }
+
   async #writeTypes(
     record: Settings,
     next: { name: string; cap: string }[],

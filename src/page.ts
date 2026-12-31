@@ -115,6 +115,8 @@ pre{margin:0;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th a{color:inherit;text-decoration:none}th a:hover,th[aria-sort]{color:var(--ink)}
+.view{margin:12px 0}.view .tick{align-items:center}
 td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
 tr:last-child td{border-bottom:0}
 td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -604,7 +606,16 @@ export function historyPage(lang: Lang, runs: Run[], now: number): string {
 // ---------------------------------------------------------------------------------------------
 // Servers
 
-/** The filters of the server list, as the query string holds them. */
+/** The columns of the offers that can be hidden; the type and its button are always shown. */
+const COLUMNS = ["processor", "cores", "memory", "disk", "traffic", "location", "price", "now"] as const;
+type Column = (typeof COLUMNS)[number];
+/** What the offers can be sorted by: every column, the type's name, and the catch list. */
+const SORTS = ["name", ...COLUMNS, "list"] as const;
+type Sort = (typeof SORTS)[number];
+/** The sorts whose first click puts the largest first. */
+const LARGEST_FIRST: readonly Sort[] = ["cores", "memory", "disk", "traffic"];
+
+/** The filters and the view of the server list, as the query string holds them. */
 export interface Filter {
   arch: string;
   cpu: string;
@@ -615,7 +626,12 @@ export interface Filter {
   price: string;
   orderable: boolean;
   deprecated: boolean;
-  sort: "price" | "cores" | "memory" | "disk" | "name";
+  sort: Sort;
+  reverse: boolean;
+  /** The hidden columns, in the order of COLUMNS. */
+  hide: Column[];
+  /** The types on the catch list stay above the others, whatever the sort. */
+  first: boolean;
 }
 
 export function readFilter(query: URLSearchParams): Filter {
@@ -623,7 +639,8 @@ export function readFilter(query: URLSearchParams): Filter {
     const value = Number(query.get(name) ?? "");
     return Number.isFinite(value) && value > 0 ? value : 0;
   };
-  const sort = query.get("sort");
+  const sort = SORTS.find((name) => name === query.get("sort"));
+  const hidden = query.getAll("hide");
   const price = query.get("price") ?? "";
   return {
     arch: query.get("arch") ?? "",
@@ -635,11 +652,19 @@ export function readFilter(query: URLSearchParams): Filter {
     price: /^\d+(\.\d+)?$/.test(price) ? price : "",
     orderable: query.get("orderable") === "on",
     deprecated: query.get("deprecated") === "on",
-    sort: sort === "cores" || sort === "memory" || sort === "disk" || sort === "name" ? sort : "price",
+    sort: sort ?? "price",
+    reverse: query.get("reverse") === "on",
+    hide: COLUMNS.filter((column) => hidden.includes(column)),
+    first: query.get("first") !== "off",
   };
 }
 
-export function applyFilter(rows: Row[], filter: Filter): Row[] {
+/** Where an offer stands in the column "Now": available, sold out, outdated. */
+function stateRank(row: Row): number {
+  return row.deprecated ? 2 : row.orderable ? 0 : 1;
+}
+
+export function applyFilter(rows: Row[], filter: Filter, listed: ReadonlySet<string> = new Set()): Row[] {
   const kept = rows.filter(
     (row) =>
       (!filter.arch || row.architecture === filter.arch) &&
@@ -652,16 +677,25 @@ export function applyFilter(rows: Row[], filter: Filter): Row[] {
       (!filter.orderable || row.orderable) &&
       (filter.deprecated || !row.deprecated),
   );
-  const by: Record<Filter["sort"], (left: Row, right: Row) => number> = {
-    price: (left, right) => Number(left.monthly) - Number(right.monthly),
+  const onList = (left: Row, right: Row): number => Number(listed.has(right.type)) - Number(listed.has(left.type));
+  const by: Record<Sort, (left: Row, right: Row) => number> = {
+    name: (left, right) => left.type.localeCompare(right.type),
+    processor: (left, right) =>
+      left.architecture.localeCompare(right.architecture) || left.cpu.localeCompare(right.cpu),
     cores: (left, right) => right.cores - left.cores,
     memory: (left, right) => right.memory - left.memory,
     disk: (left, right) => right.disk - left.disk,
-    name: (left, right) => left.type.localeCompare(right.type),
+    traffic: (left, right) => right.traffic - left.traffic,
+    location: (left, right) => left.location.localeCompare(right.location),
+    price: (left, right) => Number(left.monthly) - Number(right.monthly),
+    now: (left, right) => stateRank(left) - stateRank(right),
+    list: onList,
   };
+  const turn = filter.reverse ? -1 : 1;
   return kept.sort(
     (left, right) =>
-      by[filter.sort](left, right) ||
+      (filter.first ? onList(left, right) : 0) ||
+      turn * by[filter.sort](left, right) ||
       left.type.localeCompare(right.type) ||
       left.location.localeCompare(right.location),
   );
@@ -680,6 +714,9 @@ function query(filter: Filter): string {
   if (filter.orderable) pairs.push(["orderable", "on"]);
   if (filter.deprecated) pairs.push(["deprecated", "on"]);
   if (filter.sort !== "price") pairs.push(["sort", filter.sort]);
+  if (filter.reverse) pairs.push(["reverse", "on"]);
+  for (const column of filter.hide) pairs.push(["hide", column]);
+  if (!filter.first) pairs.push(["first", "off"]);
   const text = new URLSearchParams(pairs).toString();
   return text ? `?${text}` : "";
 }
@@ -749,6 +786,11 @@ function reach(steps: number[], largest: number): number[] {
   return cut < 0 ? steps : steps.slice(0, cut + 1);
 }
 
+/** A link that is on or off; a click turns it over. */
+function switchLink(label: string, on: boolean, change: Partial<Filter>, filter: Filter): string {
+  return `<a class="switch${on ? " on" : ""}" href="${to(filter, change)}" role="switch" aria-checked="${on}">${label}</a>`;
+}
+
 function filters(lang: Lang, rows: Row[], filter: Filter, currency: string): string {
   const unique = (pick: (row: Row) => string): string[] => [...new Set(rows.map(pick).filter(Boolean))].sort();
   const any = t(lang, "any");
@@ -766,8 +808,8 @@ function filters(lang: Lang, rows: Row[], filter: Filter, currency: string): str
     most((row) => Number(row.monthly)),
   );
   const price = Number(filter.price) || 0;
-  const switchLink = (label: Key, on: boolean, change: Partial<Filter>): string =>
-    `<a class="switch${on ? " on" : ""}" href="${to(filter, change)}" role="switch" aria-checked="${on}">${tx(lang, label)}</a>`;
+  // Resetting the filters keeps the chosen view: the columns and the place of the catch list.
+  const view = { ...readFilter(new URLSearchParams()), hide: filter.hide, first: filter.first };
   return (
     `<div class="filters">` +
     chips(
@@ -850,19 +892,19 @@ function filters(lang: Lang, rows: Row[], filter: Filter, currency: string): str
     chips(
       tx(lang, "Sort by"),
       [
-        ["price", t(lang, "price"), { sort: "price" }],
-        ["cores", t(lang, "cores"), { sort: "cores" }],
-        ["memory", t(lang, "memory"), { sort: "memory" }],
-        ["disk", t(lang, "disk"), { sort: "disk" }],
-        ["name", t(lang, "name"), { sort: "name" }],
+        ["price", t(lang, "price"), { sort: "price", reverse: false }],
+        ["cores", t(lang, "cores"), { sort: "cores", reverse: false }],
+        ["memory", t(lang, "memory"), { sort: "memory", reverse: false }],
+        ["disk", t(lang, "disk"), { sort: "disk", reverse: false }],
+        ["name", t(lang, "name"), { sort: "name", reverse: false }],
       ],
       filter.sort,
       filter,
     ) +
     `<div class="pick-row"><span class="label"></span><div class="row" style="margin:0">` +
-    switchLink("Available now", filter.orderable, { orderable: !filter.orderable }) +
-    switchLink("Show outdated", filter.deprecated, { deprecated: !filter.deprecated }) +
-    (query(filter) ? `<a href="/servers">${tx(lang, "Reset filters")}</a>` : "") +
+    switchLink(tx(lang, "Available now"), filter.orderable, { orderable: !filter.orderable }, filter) +
+    switchLink(tx(lang, "Show outdated"), filter.deprecated, { deprecated: !filter.deprecated }, filter) +
+    (query(filter) !== query(view) ? `<a href="${to(view, {})}">${tx(lang, "Reset filters")}</a>` : "") +
     `</div></div></div>`
   );
 }
@@ -896,6 +938,52 @@ function ownedCard(lang: Lang, owned: Owned[] | { say: Phrase[] }, currency: str
   );
 }
 
+function columnName(lang: Lang, column: Column, currency: string): string {
+  if (column === "price") return tx(lang, "{currency} per month", { currency });
+  const names: Record<Exclude<Column, "price">, Key> = {
+    processor: "Processor",
+    cores: "Cores",
+    memory: "Memory",
+    disk: "Disk",
+    traffic: "Traffic",
+    location: "Location",
+    now: "Now",
+  };
+  return tx(lang, names[column]);
+}
+
+/** A header that sorts by its column; a second click reverses. The arrow says which way it goes. */
+function header(sort: Sort, label: string, filter: Filter): string {
+  const on = filter.sort === sort;
+  const up = LARGEST_FIRST.includes(sort) === filter.reverse;
+  const order = on ? ` aria-sort="${up ? "ascending" : "descending"}"` : "";
+  const arrow = on ? ` <span aria-hidden="true">${up ? "▲" : "▼"}</span>` : "";
+  return `<th${order}><a href="${to(filter, { sort, reverse: on && !filter.reverse })}">${label}${arrow}</a></th>`;
+}
+
+/** Which columns are shown, where the catch list goes, and the button that empties it. */
+function viewBar(lang: Lang, filter: Filter, currency: string, listed: number, locked: boolean, back: string): string {
+  const columns = COLUMNS.map((column) => {
+    const shown = !filter.hide.includes(column);
+    const hide = COLUMNS.filter((other) => (other === column ? shown : filter.hide.includes(other)));
+    return switchLink(columnName(lang, column, currency), shown, { hide }, filter);
+  }).join("");
+  const disabled = locked ? ` disabled title="${tx(lang, "Pause first")}"` : "";
+  const clear = listed
+    ? `<form method="post" action="/servers/clear" class="row" style="margin:0"><input type="hidden" name="back" value="${back}">` +
+      `<label class="tick small" style="margin:0"><input type="checkbox" name="confirm" value="yes" required${locked ? " disabled" : ""}>` +
+      `<span>${tx(lang, "Yes, empty the catch list")}</span></label>` +
+      `<button class="btn small danger"${disabled}>${tx(lang, "Clear selection")}</button></form>`
+    : "";
+  return (
+    `<div class="filters view"><div class="pick-row"><span class="label">${tx(lang, "Columns")}</span>` +
+    `<div class="seg" role="group" aria-label="${tx(lang, "Columns")}">${columns}</div></div>` +
+    `<div class="pick-row"><span class="label">${tx(lang, "Catch list")}</span><div class="row" style="margin:0">` +
+    switchLink(tx(lang, "Selected first"), filter.first, { first: !filter.first }, filter) +
+    `${clear}</div></div></div>`
+  );
+}
+
 export function serversPage(lang: Lang, data: Servers, filter: Filter, search: string, notice?: Answer): string {
   const frame: Frame = { lang, title: "Servers", tab: "servers", here: "/servers" };
   const head = `<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "The servers you have, then every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")}</p>`;
@@ -911,8 +999,9 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
     return page(frame, `${head}<div class="notice no" role="alert">${said(lang, data.say)}</div>`);
   }
   const { rows, currency, wanted, locked, owned } = data;
-  const shown = applyFilter(rows, filter);
   const caps = new Map(wanted.map((entry) => [entry.name, entry.cap]));
+  const shown = applyFilter(rows, filter, new Set(caps.keys()));
+  const columns = COLUMNS.filter((column) => !filter.hide.includes(column));
   const have = new Map<string, number>();
   for (const server of Array.isArray(owned) ? owned : []) have.set(server.type, (have.get(server.type) ?? 0) + 1);
   const back = esc(search);
@@ -936,22 +1025,28 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
       const watched = cap ? `<div class="small">${tx(lang, "on your list, limit {cap}", { cap })}</div>` : "";
       const count = have.get(row.type);
       const mine = count ? `<div class="small">${tx(lang, "you have {count}", { count })}</div>` : "";
+      const cells: Record<Column, string> = {
+        processor: `<td>${esc(row.architecture)} · ${tx(lang, row.cpu === "dedicated" ? "dedicated" : "shared")}</td>`,
+        cores: `<td class="num">${row.cores}</td>`,
+        memory: `<td class="num">${row.memory} GB</td>`,
+        disk: `<td class="num">${row.disk} GB ${row.storage === "network" ? "ceph" : "NVMe"}</td>`,
+        traffic: `<td class="num">${row.traffic ? `${row.traffic} TB` : ""}</td>`,
+        location: `<td><span class="mono">${esc(row.location)}</span>${row.city ? `<div class="small">${esc(row.city)}, ${esc(row.country)}</div>` : ""}</td>`,
+        price: `<td class="num"><b>${money(row.monthly)}</b><div class="small">${esc(row.hourly.replace(/(\.\d{4})\d+$/, "$1"))} / h</div></td>`,
+        now: `<td>${state}</td>`,
+      };
       return (
         `<tr${cap ? ' class="watched"' : ""}><td><b class="mono">${esc(row.type)}</b>${watched}${mine}</td>` +
-        `<td>${esc(row.architecture)} · ${tx(lang, row.cpu === "dedicated" ? "dedicated" : "shared")}</td>` +
-        `<td class="num">${row.cores}</td><td class="num">${row.memory} GB</td>` +
-        `<td class="num">${row.disk} GB ${row.storage === "network" ? "ceph" : "NVMe"}</td>` +
-        `<td class="num">${row.traffic ? `${row.traffic} TB` : ""}</td>` +
-        `<td><span class="mono">${esc(row.location)}</span>${row.city ? `<div class="small">${esc(row.city)}, ${esc(row.country)}</div>` : ""}</td>` +
-        `<td class="num"><b>${money(row.monthly)}</b><div class="small">${esc(row.hourly.replace(/(\.\d{4})\d+$/, "$1"))} / h</div></td>` +
-        `<td>${state}</td><td>${toggle(row)}</td></tr>`
+        `${columns.map((column) => cells[column]).join("")}<td>${toggle(row)}</td></tr>`
       );
     })
     .join("");
+  const heads =
+    header("name", tx(lang, "Type"), filter) +
+    columns.map((column) => header(column, columnName(lang, column, currency), filter)).join("") +
+    header("list", tx(lang, "Catch list"), filter);
   const list = shown.length
-    ? `<div class="scroll"><table><thead><tr><th>${tx(lang, "Type")}</th><th>${tx(lang, "Processor")}</th><th>${tx(lang, "Cores")}</th>` +
-      `<th>${tx(lang, "Memory")}</th><th>${tx(lang, "Disk")}</th><th>${tx(lang, "Traffic")}</th><th>${tx(lang, "Location")}</th>` +
-      `<th>${tx(lang, "{currency} per month", { currency })}</th><th>${tx(lang, "Now")}</th><th></th></tr></thead><tbody>${body}</tbody></table></div>`
+    ? `<div class="scroll"><table><thead><tr>${heads}</tr></thead><tbody>${body}</tbody></table></div>`
     : `<p class="hint">${tx(lang, "Nothing matches these filters.")}</p>`;
   const lockedNote = locked
     ? `<p class="small">${tx(lang, "The catch list can be changed once the catcher is paused.")}</p>`
@@ -963,7 +1058,7 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
       ownedCard(lang, owned, currency) +
       `<section class="card"><h2>${tx(lang, "What Hetzner offers")}</h2>${filters(lang, rows, filter, currency)}</section>` +
       `<script>${SLIDER_SCRIPT}</script>` +
-      `<section class="card"><p class="small">${tx(lang, "{shown} of {all} offers. Prices are net, without VAT and without the Primary IPv4.", { shown: shown.length, all: rows.length })}</p>${lockedNote}${list}</section>`,
+      `<section class="card"><p class="small">${tx(lang, "{shown} of {all} offers. Prices are net, without VAT and without the Primary IPv4.", { shown: shown.length, all: rows.length })}</p>${viewBar(lang, filter, currency, wanted.length, locked, back)}${lockedNote}${list}</section>`,
   );
 }
 

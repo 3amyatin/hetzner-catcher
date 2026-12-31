@@ -180,18 +180,24 @@ async function setup(
   return html(200, step ? stepPage(lang, step, form, done(), notice) : formPage(lang, form, notice));
 }
 
-/** The server list, and its buttons that put a type on the catch list or take it off. */
+/** The server list, and its buttons that put a type on the catch list, take it off, or empty it. */
 async function servers(request: Request, lang: Lang, url: URL, catcher: DurableObjectStub<Catcher>): Promise<Response> {
   if (request.method === "GET") {
     if (url.pathname !== "/servers") return text(404, "not found");
     return html(200, serversPage(lang, await catcher.servers(), readFilter(url.searchParams), url.search));
   }
-  const add = url.pathname === "/servers/add";
-  if (!add && url.pathname !== "/servers/remove") return text(404, "not found");
+  const change = url.pathname.slice("/servers/".length);
+  if (change !== "add" && change !== "remove" && change !== "clear") return text(404, "not found");
   const form = await request.formData();
   const type = form.get("type");
   const back = form.get("back");
-  const answer = await catcher.catchList(typeof type === "string" ? type : "", add);
+  let answer: Answer;
+  if (change !== "clear") answer = await catcher.catchList(typeof type === "string" ? type : "", change === "add");
+  else if (form.get("confirm") === "yes") answer = await catcher.clearCatchList();
+  else {
+    const message = "Tick the box to confirm.";
+    answer = { ok: false, message, say: [{ text: message }] };
+  }
   // Back to the same filters: only the query string of this page is taken from the form.
   const search = typeof back === "string" && back.startsWith("?") ? back : "";
   const query = new URLSearchParams(search);

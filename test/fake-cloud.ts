@@ -46,6 +46,10 @@ export class FakeCloud {
   requests: [string, string, Json | undefined][] = [];
   /** Every request with its headers, to check where a secret was sent. */
   seen: { url: string; headers: Record<string, string> }[] = [];
+  /** The requests besides the two the Catcher page sends to list the project's servers. */
+  beyondHome(): { url: string; headers: Record<string, string> }[] {
+    return this.seen.filter(({ url }) => !/\/v1\/(locations|servers)\?per_page=/.test(url));
+  }
   messages: string[] = [];
   refusals: Record<string, [number, string]> = {};
   failures: Record<string, Failure> = {};

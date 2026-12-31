@@ -464,7 +464,10 @@ suite("Cloudflare Access", () => {
     const response = await visit("/", await token());
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("Ready to start watching");
-    expect(provider.requests).toEqual([`GET https://${TEAM}/cdn-cgi/access/certs`]);
+    // The Catcher page also lists the project's servers, which goes to Hetzner, not to Access.
+    expect(provider.requests.filter((line) => line.includes(TEAM))).toEqual([
+      `GET https://${TEAM}/cdn-cgi/access/certs`,
+    ]);
   });
 
   it("refuses a request without a valid Access token", async () => {

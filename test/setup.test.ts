@@ -194,7 +194,7 @@ suite("the setup, from nothing to a passing preflight", () => {
     // A first search is tested before it can start.
     expect(shown).toContain('action="/preflight"');
     expect(shown).toContain("cx43 up to 16.00, cax31 up to 21.00");
-    expect(hetzner()).toEqual([]);
+    expect(hetzner().filter((call) => call !== "GET /locations" && call !== "GET /servers")).toEqual([]);
     const { settings } = await storage();
     expect(settings).toEqual(SETTINGS);
     expect(loadConfig(settings ?? {})).toEqual({ config: CONFIG });
@@ -570,7 +570,7 @@ suite("settings that block the catcher", () => {
       expect(await page(`/${action}`, { confirm: "yes" })).toContain("not complete yet");
     }
     expect(await catcher().view()).toMatchObject({ state: { phase: "idle" }, alarmAt: null });
-    expect(fake.seen).toEqual([]);
+    expect(fake.beyondHome()).toEqual([]);
   }
 
   it("blocks while there are none", async () => {
@@ -654,11 +654,11 @@ suite("deleting and changing", () => {
 
     await seed(SETTINGS);
     fake.notifyStatus = 500;
-    const before = fake.seen.length;
+    const before = fake.beyondHome().length;
     shown = await page("/setup/token", { token: "second-token" });
     expect(shown).toContain("The telegram channel that was in force could not be told.");
-    // The token check and one attempt to tell: the notice is shown on the Catcher page, which reads nothing.
-    expect(fake.seen).toHaveLength(before + 2);
+    // The token check and one attempt to tell: the notice is shown on the Catcher page, whose server list is not counted.
+    expect(fake.beyondHome()).toHaveLength(before + 2);
   });
 });
 
@@ -896,6 +896,51 @@ suite("the server list and the catch list", () => {
     expect(shown).toContain('name="cap:cx43" value="16.00"');
     const history = await page("/history");
     expect(history).toContain('<span class="tag ok">bought</span>');
+  });
+
+  it("lists the project's servers on the Catcher page, the purchase marked, and reads nothing while watching", async () => {
+    await seed();
+    let home = await page("/");
+    expect(home).toContain('<section class="card" id="yours"><h2>Your servers</h2>');
+    expect(home).toContain('<table class="cards plain">');
+    expect(home).toContain('<td class="lead"><b class="mono">marker</b></td>');
+    expect(home).not.toContain("caught by the catcher");
+    expect(home).not.toContain("Recent searches");
+    // The server list moved here: Servers shows the offers only.
+    expect(await page("/servers")).not.toContain("Your servers");
+
+    await catcher().arm();
+    fake.requests = [];
+    home = await page("/");
+    expect(home).toContain("They are read from Hetzner again once the catcher is paused");
+    expect(hetzner()).toEqual([]);
+    expect(home).toContain("Recent searches");
+
+    fake.types.set("cx43", serverType("cx43", "x86", "15.99", ["nbg1"]));
+    await runDurableObjectAlarm(catcher());
+    await runDurableObjectAlarm(catcher());
+    expect((await catcher().view()).state.phase).toBe("bought");
+    // The token is deleted after a purchase: the purchase is shown from the history.
+    const marked =
+      /<b class="mono">target<\/b><div><span class="tag now">caught by the catcher<\/span><\/div><\/td><td class="mono">cx43<\/td>/;
+    home = await page("/");
+    expect(home).toMatch(marked);
+    expect(home).toContain("The other servers of the project are listed once a Hetzner token is saved.");
+    expect(home).not.toContain('<b class="mono">marker</b>');
+    expect(home).toContain('<a href="/history">Every search and every purchase in History</a>');
+    expect(home).toContain('<span class="tag ok">bought</span>');
+    await page("/setup/token", { token: "hetzner-secret" });
+    home = await page("/");
+    expect(home).toMatch(marked);
+    expect(home).toContain('<td class="lead"><b class="mono">marker</b></td>');
+    expect(home).not.toContain("once a Hetzner token is saved");
+
+    fake.failures = { "GET /servers": new Transient("network: TimeoutError") };
+    home = await page("/");
+    expect(home).toContain("Your servers could not be read from Hetzner: network: Transient.");
+    expect(home).toMatch(marked);
+    fake.failures = { "GET /locations": [401, "unauthorized"] };
+    expect(await page("/")).toContain("Your servers could not be read from Hetzner: 401 unauthorized.");
   });
 });
 

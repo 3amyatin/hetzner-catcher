@@ -136,7 +136,7 @@ suite("with a session", () => {
       setUp: true,
       errors: [],
     });
-    expect(fake.seen).toEqual([]);
+    expect(fake.beyondHome()).toEqual([]);
   });
 
   it("arms, shows the stock and disarms", async () => {
@@ -218,7 +218,7 @@ suite("with a session", () => {
     // A path with two leading slashes must not become a link to another site.
     const away = await call("//evil.example/x?lang=en");
     expect(away.headers.get("Location")).toBe("/evil.example/x");
-    expect(fake.seen).toEqual([]);
+    expect(fake.beyondHome()).toEqual([]);
   });
 
   it("keeps the history of every search", async () => {

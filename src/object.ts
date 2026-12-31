@@ -101,6 +101,8 @@ export interface LogEntry {
 
 /** A server the Hetzner project holds now, as the server list shows it. */
 export interface Owned {
+  /** Hetzner's id of the server, which tells a purchase of the catcher from the others. */
+  id: string;
   name: string;
   type: string;
   location: string;
@@ -148,6 +150,13 @@ export interface Run {
 }
 
 /** What the server list needs: the rows, or why there are none. */
+/**
+ * The servers of the project for the Catcher page: the list, why it could not be read, "watching"
+ * while a search runs (the page reloads every few seconds and should not spend Hetzner's request
+ * limit), or "none" before there is a token.
+ */
+export type Yours = Owned[] | { say: Phrase[] } | "watching" | "none";
+
 export type Servers =
   | { step: "token" }
   | { step: "failed"; say: Phrase[] }
@@ -251,6 +260,24 @@ function known(record: Settings): Known {
   return { values, secrets, topic };
 }
 
+/** Why a read from Hetzner failed, in the words of the catcher: never more than an error's class. */
+function reason(error: unknown): string {
+  return error instanceof ApiError
+    ? `${error.status} ${error.code}`
+    : error instanceof Transient
+      ? error.message
+      : `unexpected ${errorName(error)}`;
+}
+
+/** The servers of the project, or why they could not be read. */
+async function owned(api: Hetzner, places: Json[]): Promise<Owned[] | { say: Phrase[] }> {
+  try {
+    return ownedServers(await listAll(api, "/servers", "servers", {}, LIST_PAGES), places);
+  } catch (error) {
+    return { say: [phrase("Your servers could not be read from Hetzner: {why}.", { why: reason(error) })] };
+  }
+}
+
 /** The servers of a listing, newest first, with the price of their type in their location. */
 function ownedServers(servers: Json[], places: Json[]): Owned[] {
   const text = (value: unknown): string =>
@@ -264,6 +291,7 @@ function ownedServers(servers: Json[], places: Json[]): Owned[] {
       const price = prices.find((entry) => entry.location === location);
       const net = (server.public_net ?? {}) as Json;
       return {
+        id: text(server.id),
         name: text(server.name),
         type: text(kind.name),
         location,
@@ -720,26 +748,29 @@ export class Catcher extends DurableObject<Env> {
       const why = error instanceof Transient ? error.message : `unexpected ${errorName(error)}`;
       return { step: "failed", say: [phrase("The server list could not be read from Hetzner: {why}.", { why })] };
     }
-    let owned: Owned[] | { say: Phrase[] };
-    try {
-      owned = ownedServers(await listAll(api, "/servers", "servers", {}, LIST_PAGES), places);
-    } catch (error) {
-      const why =
-        error instanceof ApiError
-          ? `${error.status} ${error.code}`
-          : error instanceof Transient
-            ? error.message
-            : `unexpected ${errorName(error)}`;
-      owned = { say: [phrase("Your servers could not be read from Hetzner: {why}.", { why })] };
-    }
     return {
       step: "list",
       rows,
       currency: record[CURRENCY] ?? "",
       wanted: wantedTypes(record),
       locked: running(this.#state()),
-      owned,
+      owned: await owned(api, places),
     };
+  }
+
+  /** The servers of the project for the Catcher page. Only GET requests, and none while watching. */
+  async yours(): Promise<Yours> {
+    const token = this.#record()?.[TOKEN];
+    if (!token) return "none";
+    if (running(this.#state())) return "watching";
+    const api = new Hetzner(token, httpSend(runtime.fetch));
+    let places: Json[];
+    try {
+      places = await listAll(api, "/locations", "locations", {}, LIST_PAGES);
+    } catch (error) {
+      return { say: [phrase("Your servers could not be read from Hetzner: {why}.", { why: reason(error) })] };
+    }
+    return owned(api, places);
   }
 
   /**

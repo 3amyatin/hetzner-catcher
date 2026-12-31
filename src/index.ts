@@ -84,6 +84,12 @@ async function formOf(request: Request): Promise<Form> {
 
 const STEP_ITEMS: Record<2 | 4 | 6, Item> = { 2: "types", 4: "server", 6: "checks" };
 
+/** The Catcher page: the catcher, the servers of the project and the last searches. */
+async function homePage(lang: Lang, catcher: DurableObjectStub<Catcher>, notice?: Answer): Promise<string> {
+  const [view, yours, runs] = await Promise.all([catcher.view(), catcher.yours(), catcher.history()]);
+  return statusPage(lang, view, { yours, runs }, notice);
+}
+
 /**
  * The editors of the checklist. Save and Cancel lead home, or on
  * a first setup to the next item still to be done. While the catcher runs they answer "Pause
@@ -102,7 +108,7 @@ async function setup(
   // old channel told of the change, shows it on the Catcher page instead of going on silently.
   const onward = async (item: Item, answer: Answer, extra = ""): Promise<Response> => {
     const view = await catcher.view();
-    if (answer.say.length > 1) return html(200, statusPage(lang, view, answer));
+    if (answer.say.length > 1) return html(200, await homePage(lang, catcher, answer));
     return redirect({}, afterSave(view, item, extra));
   };
 
@@ -135,7 +141,7 @@ async function setup(
     const answer: Answer = confirmed
       ? await catcher.deleteSettings()
       : { ok: false, message, say: [{ text: message }] };
-    return html(200, statusPage(lang, await catcher.view(), answer));
+    return html(200, await homePage(lang, catcher, answer));
   }
   const saved = view.settings.present;
   if (!post && path === "/setup/token") return html(200, tokenPage(lang, saved));
@@ -334,8 +340,7 @@ export default {
     }
 
     const catcher = env.CATCHER.getByName("catcher");
-    if (!post && url.pathname === "/")
-      return html(200, statusPage(lang, await catcher.view(), savedNotice(url.searchParams)));
+    if (!post && url.pathname === "/") return html(200, await homePage(lang, catcher, savedNotice(url.searchParams)));
     if (!post && url.pathname === "/history")
       return html(200, historyPage(lang, await catcher.history(), runtime.now()));
     if (url.pathname === "/servers" || url.pathname.startsWith("/servers/"))
@@ -357,7 +362,7 @@ export default {
       say: [{ text: "Tick the box to confirm an action that spends money." }],
     };
     const answer = confirmed ? await act(catcher, action) : refused;
-    return html(200, statusPage(lang, await catcher.view(), answer));
+    return html(200, await homePage(lang, catcher, answer));
   },
 
   /** Every five minutes: restart a lost alarm, then tell the heartbeat check, if one is set. */

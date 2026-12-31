@@ -1,6 +1,6 @@
 import { DEFAULT_INTERVAL, DEFAULT_REPORT_TIME, money, type Result, type Shown } from "./catcher";
 import { type Key, LANGS, type Lang, type Phrase, t } from "./i18n";
-import { type Answer, type Owned, type Run, running, type Servers, type Setup, type View } from "./object";
+import { type Answer, type Owned, type Run, running, type Servers, type Setup, type View, type Yours } from "./object";
 import {
   explain,
   type Kind,
@@ -199,7 +199,7 @@ button.enter{position:absolute;left:-9999px}
 .back{margin:12px 0 0;font-size:14px}.back a{text-decoration:none;font-weight:600}
 @media (max-width:640px){
 table.cards thead tr{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--line)}
-table.cards th{border:1px solid var(--line);border-radius:99px;padding:4px 10px}table.cards th[aria-sort]{border-color:var(--brand)}
+table.cards th{border:1px solid var(--line);border-radius:99px;padding:4px 10px}table.plain thead{display:none}table.cards th[aria-sort]{border-color:var(--brand)}
 table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:12px 0;border-bottom:1px solid var(--line)}
 table.cards tbody tr:last-child{border-bottom:0}
 table.cards td{padding:0;border:0}
@@ -753,7 +753,94 @@ function technical(lang: Lang, view: View): string {
   );
 }
 
-export function statusPage(lang: Lang, view: View, notice?: Answer): string {
+/** The servers of the project, the catcher's purchases marked; while watching, why they are not read. */
+function yoursCard(lang: Lang, yours: Yours, runs: Run[], currency: string): string {
+  const head = `<h2>${tx(lang, "Your servers")}</h2>`;
+  const card = (body: string): string => `<section class="card" id="yours">${head}${body}</section>`;
+  // The purchases, as the history keeps them: what is shown of them while Hetzner is not read.
+  const bought = runs.flatMap((run): Owned[] => {
+    const result = run.result;
+    if (!result) return [];
+    const ended = new Date(run.endedAt ?? run.armedAt).toISOString();
+    return [
+      {
+        id: String(result.server_id),
+        name: result.name,
+        type: String(result.server_type),
+        location: String(result.location),
+        city: "",
+        status: "",
+        ipv4: String(result.ipv4),
+        monthly: result.price_monthly_net,
+        created: ended,
+      },
+    ];
+  });
+  const caught = new Set(bought.map((server) => server.id));
+  let note = "";
+  let servers = bought;
+  if (yours === "none") {
+    if (!bought.length) return "";
+    note = `<p class="hint">${tx(lang, "The other servers of the project are listed once a Hetzner token is saved.")}</p>`;
+  } else if (yours === "watching") {
+    note = `<p class="hint">${tx(lang, "They are read from Hetzner again once the catcher is paused, so that watching keeps all of Hetzner's request limit.")}</p>`;
+  } else if (!Array.isArray(yours)) {
+    note = `<div class="notice no" role="alert">${said(lang, yours.say)}</div>`;
+  } else {
+    servers = yours;
+    if (!servers.length) return card(`<p class="hint">${tx(lang, "This project has no server yet.")}</p>`);
+  }
+  if (!servers.length) return card(note);
+  const status = (value: string): string => {
+    if (!value) return "";
+    const kind = value === "running" ? "ok" : value === "off" ? "off" : "warn";
+    const known: Record<string, Key> = { running: "running", off: "off" };
+    const label = known[value];
+    return `<span class="tag ${kind}">${label ? tx(lang, label) : esc(value)}</span>`;
+  };
+  const rows = servers
+    .map(
+      (server) =>
+        `<tr><td class="lead"><b class="mono">${esc(server.name)}</b>` +
+        (caught.has(server.id) ? `<div><span class="tag now">${tx(lang, "caught by the catcher")}</span></div>` : "") +
+        `</td><td class="mono">${esc(server.type)}</td>` +
+        `<td><span class="mono">${esc(server.location)}</span>${server.city ? `<div class="small">${esc(server.city)}</div>` : ""}</td>` +
+        `<td>${status(server.status)}</td><td class="mono">${esc(server.ipv4)}</td>` +
+        `<td class="num">${server.monthly ? money(server.monthly) : ""}</td><td class="num c-created">${esc(server.created.slice(0, 10))}</td></tr>`,
+    )
+    .join("");
+  return card(
+    note +
+      `<div class="scroll"><table class="cards plain"><thead><tr><th>${tx(lang, "Name")}</th><th>${tx(lang, "Type")}</th>` +
+      `<th>${tx(lang, "Location")}</th><th>${tx(lang, "State")}</th><th>IPv4</th><th>${currency ? tx(lang, "{currency} per month", { currency }) : tx(lang, "per month")}</th>` +
+      `<th class="c-created">${tx(lang, "Created")}</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+  );
+}
+
+/** The last three searches, and the way to all of them. */
+function recent(lang: Lang, runs: Run[], now: number): string {
+  if (!runs.length) return "";
+  const rows = runs
+    .slice(0, 3)
+    .map(
+      (run) =>
+        `<tr><td class="num">${clock(run.armedAt)}</td><td class="mono">${esc(run.wanted.map((entry) => entry.name).join(", "))}</td>` +
+        `<td class="num">${esc(span(lang, (run.endedAt ?? now) - run.armedAt))}</td><td>${outcome(lang, run)}</td></tr>`,
+    )
+    .join("");
+  return (
+    `<section class="card"><h2>${tx(lang, "Recent searches")}</h2><div class="scroll"><table><tbody>${rows}</tbody></table></div>` +
+    `<p class="small" style="margin:10px 0 0"><a href="/history">${tx(lang, "Every search and every purchase in History")}</a></p></section>`
+  );
+}
+
+/** What the Catcher page shows besides the catcher itself: the project's servers and the searches. */
+export interface Around {
+  yours: Yours;
+  runs: Run[];
+}
+
+export function statusPage(lang: Lang, view: View, around: Around, notice?: Answer): string {
   const config = view.settings.shown;
   const { state } = view;
   const live = running(state);
@@ -764,6 +851,8 @@ export function statusPage(lang: Lang, view: View, notice?: Answer): string {
       checklist(lang, view) +
       (config && state.phase !== "bought" ? overCap(lang, view, config) + stock(lang, view, config) : "") +
       report(lang, view) +
+      yoursCard(lang, around.yours, around.runs, config?.currency ?? "") +
+      recent(lang, around.runs, view.now) +
       technical(lang, view),
   );
 }
@@ -810,7 +899,7 @@ export function historyPage(lang: Lang, runs: Run[], now: number): string {
     `<section class="card"><h2>${tx(lang, "Bought servers")}</h2>` +
     (bought.length
       ? `<div class="bought">${cards}</div>`
-      : `<p class="hint">${tx(lang, "No server bought by the catcher yet.")} <a href="/servers">${tx(lang, "Your other servers are on the Servers page.")}</a></p>`) +
+      : `<p class="hint">${tx(lang, "No server bought by the catcher yet.")} <a href="/#yours">${tx(lang, "All your servers are on the Catcher page.")}</a></p>`) +
     `</section>`;
   const rows = runs
     .map((run) => {
@@ -1182,35 +1271,6 @@ function active(lang: Lang, rows: Row[], filter: Filter, currency: string): stri
   );
 }
 
-/** The servers the project has now. */
-function ownedCard(lang: Lang, owned: Owned[] | { say: Phrase[] }, currency: string): string {
-  const head = `<h2>${tx(lang, "Your servers now")}</h2>`;
-  if (!Array.isArray(owned))
-    return `<section class="card">${head}<div class="notice no" role="alert">${said(lang, owned.say)}</div></section>`;
-  if (!owned.length)
-    return `<section class="card">${head}<p class="hint">${tx(lang, "This project has no server yet.")}</p></section>`;
-  const status = (value: string): string => {
-    const kind = value === "running" ? "ok" : value === "off" ? "off" : "warn";
-    const known: Record<string, Key> = { running: "running", off: "off" };
-    const label = known[value];
-    return `<span class="tag ${kind}">${label ? tx(lang, label) : esc(value)}</span>`;
-  };
-  const rows = owned
-    .map(
-      (server) =>
-        `<tr><td><b class="mono">${esc(server.name)}</b></td><td class="mono">${esc(server.type)}</td>` +
-        `<td><span class="mono">${esc(server.location)}</span>${server.city ? `<div class="small">${esc(server.city)}</div>` : ""}</td>` +
-        `<td>${status(server.status)}</td><td class="mono">${esc(server.ipv4)}</td>` +
-        `<td class="num">${server.monthly ? money(server.monthly) : ""}</td><td class="num c-created">${esc(server.created.slice(0, 10))}</td></tr>`,
-    )
-    .join("");
-  return (
-    `<section class="card">${head}<div class="scroll"><table><thead><tr><th>${tx(lang, "Name")}</th><th>${tx(lang, "Type")}</th>` +
-    `<th>${tx(lang, "Location")}</th><th>${tx(lang, "State")}</th><th>IPv4</th><th>${tx(lang, "{currency} per month", { currency })}</th>` +
-    `<th class="c-created">${tx(lang, "Created")}</th></tr></thead><tbody>${rows}</tbody></table></div></section>`
-  );
-}
-
 function columnName(lang: Lang, column: Column, currency: string): string {
   if (column === "price") return tx(lang, "{currency} per month", { currency });
   const names: Record<Exclude<Column, "price">, Key> = {
@@ -1265,7 +1325,7 @@ function clearForm(lang: Lang, locked: boolean, back: string): string {
 
 export function serversPage(lang: Lang, data: Servers, filter: Filter, search: string, notice?: Answer): string {
   const frame: Frame = { lang, title: "Servers", tab: "servers", here: "/servers" };
-  const head = `${home(lang)}<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "The servers you have, then every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")} <a href="/setup/step/2">${tx(lang, "Order the catch list and set its limits")}</a></p>`;
+  const head = `${home(lang)}<h1 class="title">${tx(lang, "Servers")}</h1><p class="sub">${tx(lang, "Every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.")} <a href="/setup/step/2">${tx(lang, "Order the catch list and set its limits")}</a></p>`;
   if (data.step === "token") {
     return page(
       frame,
@@ -1337,7 +1397,6 @@ export function serversPage(lang: Lang, data: Servers, filter: Filter, search: s
     frame,
     head +
       banner(lang, notice) +
-      ownedCard(lang, owned, currency) +
       `<section class="card"><h2>${tx(lang, "What Hetzner offers")}</h2>` +
       `<p class="small">${tx(lang, "{shown} of {all} offers. Prices are net, without VAT and without the Primary IPv4.", { shown: shown.length, all: rows.length })} ${tx(lang, "A click on a column heading sorts by it; a second click turns it over.")}</p>` +
       active(lang, rows, filter, currency) +

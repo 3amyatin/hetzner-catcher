@@ -3,6 +3,7 @@ import { type Offer, type Result, show } from "../src/catcher";
 import { fill, type Lang, pick, t, table } from "../src/i18n";
 import type { Run, Servers, State, View } from "../src/object";
 import {
+  type Around,
   afterSave,
   applyFilter,
   historyPage,
@@ -29,7 +30,13 @@ for (const [key, value] of Object.entries(SETTINGS)) {
   else STORED.values[name] = value;
 }
 
-function render(state: Partial<State>, extra: Partial<View> = {}, settings = VALID, lang: Lang = "en"): string {
+function render(
+  state: Partial<State>,
+  extra: Partial<View> = {},
+  settings = VALID,
+  lang: Lang = "en",
+  around: Around = { yours: "none", runs: [] },
+): string {
   const view: View = {
     state: { phase: "idle", run: 0, polls: 0, ...state },
     events: [],
@@ -40,7 +47,7 @@ function render(state: Partial<State>, extra: Partial<View> = {}, settings = VAL
     stored: STORED,
     ...extra,
   };
-  return statusPage(lang, view);
+  return statusPage(lang, view, around);
 }
 
 const offer = (type: string, location: string, orderable: boolean, price: string, within = true): Offer => ({
@@ -430,7 +437,7 @@ suite("the server list", () => {
     expect(fresh).not.toContain("Sort by");
     // On a phone the headings stay as a row of sort chips; the hidden traffic column takes its heading along.
     expect(fresh).toContain('<th class="c-traffic"><a href="/servers?sort=traffic">Traffic</a></th>');
-    expect(fresh).not.toContain("thead{display:none}");
+    expect(fresh).not.toContain("table.cards thead{display:none}");
     expect(fresh).toContain("A click on a column heading sorts by it; a second click turns it over.");
   });
 

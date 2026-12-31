@@ -471,11 +471,6 @@ const TEXTS = {
     de: "Die Server, die der Catcher gekauft hat, und darunter jede Suche, die neueste zuerst.",
     ru: "Серверы, купленные catcher'ом, а под ними все поиски, новые сверху.",
   },
-  "The servers you have, then every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.":
-    {
-      de: "Deine Server, dann jeder Servertyp deines Hetzner-Projekts an jedem Standort, mit Preis. Füge die gewünschten deiner Beobachtungsliste hinzu.",
-      ru: "Ваши серверы, затем все типы серверов вашего проекта Hetzner во всех локациях, с ценами. Добавьте нужные в список.",
-    },
   "The settings cannot change while the catcher is watching, a paid test order runs or a new server is being created.":
     {
       de: "Die Einstellungen können sich nicht ändern, während beobachtet wird, eine bezahlte Testbestellung läuft oder ein neuer Server erstellt wird.",
@@ -585,7 +580,6 @@ const TEXTS = {
     de: "Deine Server konnten nicht von Hetzner gelesen werden: {why}.",
     ru: "Не удалось прочитать ваши серверы из Hetzner: {why}.",
   },
-  "Your servers now": { de: "Deine Server jetzt", ru: "Ваши серверы сейчас" },
   "Your user key": { de: "Dein User Key", ru: "Ваш user key" },
   "above limit": { de: "über Limit", ru: "дороже лимита" },
   "and subscribe to this topic. Whoever knows its name reads your messages.": {
@@ -851,10 +845,6 @@ const TEXTS = {
   },
   "What to catch is saved.": { de: "Was gefangen wird, ist gespeichert.", ru: "Что ловить — сохранено." },
   "Your catcher": { de: "Dein Catcher", ru: "Ваш Catcher" },
-  "Your other servers are on the Servers page.": {
-    de: "Deine anderen Server stehen auf der Seite Server.",
-    ru: "Ваши остальные серверы — на странице «Серверы».",
-  },
   "daily report at {time} {zone}": { de: "täglicher Bericht um {time} {zone}", ru: "ежедневный отчёт в {time} {zone}" },
   "every {n} s": { de: "alle {n} s", ru: "каждые {n} с" },
   "no daily report": { de: "kein täglicher Bericht", ru: "без ежедневного отчёта" },
@@ -928,6 +918,31 @@ const TEXTS = {
   "A click on a column heading sorts by it; a second click turns it over.": {
     de: "Ein Klick auf eine Spaltenüberschrift sortiert danach, ein zweiter kehrt die Reihenfolge um.",
     ru: "Щелчок по заголовку столбца сортирует по нему, второй — в обратном порядке.",
+  },
+  "Your servers": { de: "Deine Server", ru: "Ваши серверы" },
+  "They are read from Hetzner again once the catcher is paused, so that watching keeps all of Hetzner's request limit.":
+    {
+      de: "Sie werden wieder von Hetzner gelesen, sobald der Catcher pausiert, damit das Beobachten Hetzners ganzes Anfragelimit behält.",
+      ru: "Их снова прочитают у Hetzner, когда catcher встанет на паузу, чтобы наблюдению доставался весь лимит запросов Hetzner.",
+    },
+  "caught by the catcher": { de: "vom Catcher gefangen", ru: "куплен catcher’ом" },
+  "Recent searches": { de: "Letzte Suchen", ru: "Последние поиски" },
+  "Every search and every purchase in History": {
+    de: "Alle Suchen und Käufe im Verlauf",
+    ru: "Все поиски и покупки — в истории",
+  },
+  "All your servers are on the Catcher page.": {
+    de: "Alle deine Server stehen auf der Catcher-Seite.",
+    ru: "Все ваши серверы — на странице Catcher.",
+  },
+  "Every server type of your Hetzner project in every location, with its price. Add the ones you want to your catch list.":
+    {
+      de: "Jeder Servertyp deines Hetzner-Projekts an jedem Standort, mit Preis. Füge die gewünschten deiner Beobachtungsliste hinzu.",
+      ru: "Все типы серверов вашего проекта Hetzner во всех локациях, с ценами. Добавьте нужные в список.",
+    },
+  "The other servers of the project are listed once a Hetzner token is saved.": {
+    de: "Die übrigen Server des Projekts erscheinen, sobald ein Hetzner-Token gespeichert ist.",
+    ru: "Остальные серверы проекта появятся, когда будет сохранён токен Hetzner.",
   },
 } satisfies Record<string, { de: string; ru: string }>;
 

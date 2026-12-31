@@ -198,7 +198,8 @@ button.enter{position:absolute;left:-9999px}
 .check .act .go{justify-items:end}
 .back{margin:12px 0 0;font-size:14px}.back a{text-decoration:none;font-weight:600}
 @media (max-width:640px){
-table.cards thead{display:none}
+table.cards thead tr{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+table.cards th{border:1px solid var(--line);border-radius:99px;padding:4px 10px}table.cards th[aria-sort]{border-color:var(--brand)}
 table.cards tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:12px 0;border-bottom:1px solid var(--line)}
 table.cards tbody tr:last-child{border-bottom:0}
 table.cards td{padding:0;border:0}
@@ -1226,11 +1227,13 @@ function columnName(lang: Lang, column: Column, currency: string): string {
 
 /** A header that sorts by its column; a second click reverses. The arrow says which way it goes. */
 function header(sort: Sort, label: string, filter: Filter): string {
+  // Traffic is not shown on a phone, so neither is its heading, which there is a sort chip.
+  const hidden = sort === "traffic" ? ' class="c-traffic"' : "";
   const on = filter.sort === sort;
   const up = LARGEST_FIRST.includes(sort) === filter.reverse;
   const order = on ? ` aria-sort="${up ? "ascending" : "descending"}"` : "";
   const arrow = on ? ` <span aria-hidden="true">${up ? "▲" : "▼"}</span>` : "";
-  return `<th${order}><a href="${to(filter, { sort, reverse: on && !filter.reverse })}">${label}${arrow}</a></th>`;
+  return `<th${hidden}${order}><a href="${to(filter, { sort, reverse: on && !filter.reverse })}">${label}${arrow}</a></th>`;
 }
 
 /** Which columns are shown and where the catch list goes. */

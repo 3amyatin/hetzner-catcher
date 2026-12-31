@@ -428,6 +428,9 @@ suite("the server list", () => {
     expect(list({}, "?sort=cores&reverse=on")).toContain('<th aria-sort="ascending"><a href="/servers?sort=cores">');
     // Headers are the only way to sort.
     expect(fresh).not.toContain("Sort by");
+    // On a phone the headings stay as a row of sort chips; the hidden traffic column takes its heading along.
+    expect(fresh).toContain('<th class="c-traffic"><a href="/servers?sort=traffic">Traffic</a></th>');
+    expect(fresh).not.toContain("thead{display:none}");
     expect(fresh).toContain("A click on a column heading sorts by it; a second click turns it over.");
   });
 
